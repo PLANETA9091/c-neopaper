@@ -18,7 +18,6 @@ on:
       - "test-mods/**"
       - "live-mod/**"
       - "scripts/**"
-      - "scene-mod/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/integration.yml"
@@ -65,8 +64,13 @@ jobs:
         working-directory: test-mods
         run: gradle build --no-daemon
 
+      - name: checkout the c-imagine lab (the cimscene harness mod)
+        uses: actions/checkout@v4
+        with:
+          repository: PLANETA9091/c-imagine
+          path: imagine-lab
       - name: build cimscene harness mod (NeoForge 1.21.1)
-        working-directory: scene-mod
+        working-directory: imagine-lab/scene-mod
         run: gradle build --no-daemon
 
       - name: build java bootstrap
@@ -142,7 +146,7 @@ jobs:
           cp test-mods/build/libs/cimtest-1.0.0.jar srv/mods/
           # M5.5: the census harness rides in the SAME mods/ dir — an ordinary
           # mod on both stacks, the registration-parity gate emitter
-          cp scene-mod/build/libs/cimscene-1.0.0.jar srv/mods/
+          cp imagine-lab/scene-mod/build/libs/cimscene-1.0.0.jar srv/mods/
           # M2: real NeoForge 1.21.1 mods ride along the first-party test mod
           bash scripts/fetch-real-mods.sh srv/realmods
           cp srv/realmods/*.jar srv/mods/
@@ -771,8 +775,13 @@ jobs:
         working-directory: test-mods
         run: gradle build --no-daemon
 
+      - name: checkout the c-imagine lab (the cimscene harness mod)
+        uses: actions/checkout@v4
+        with:
+          repository: PLANETA9091/c-imagine
+          path: imagine-lab
       - name: build cimscene harness mod (NeoForge 1.21.1)
-        working-directory: scene-mod
+        working-directory: imagine-lab/scene-mod
         run: gradle build --no-daemon
 
       - name: restore NeoForge 21.1.265 server (cache)
@@ -794,7 +803,7 @@ jobs:
           cp -r layer1211 srv-parity
           mkdir -p srv-parity/mods
           cp test-mods/build/libs/cimtest-1.0.0.jar srv-parity/mods/
-          cp scene-mod/build/libs/cimscene-1.0.0.jar srv-parity/mods/
+          cp imagine-lab/scene-mod/build/libs/cimscene-1.0.0.jar srv-parity/mods/
           bash scripts/fetch-real-mods.sh realmods
           cp realmods/*.jar srv-parity/mods/
           echo "eula=true" > srv-parity/eula.txt
