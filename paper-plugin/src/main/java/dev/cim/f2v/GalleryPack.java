@@ -725,7 +725,10 @@ public final class GalleryPack {
      * own crossings re-scoped from each flight's census: the e53 barnacles
      * trio, the e54 webbing trio, the e52-standing supp pair) — 112 rows
      * total, every added row a byte-exact AE mirror of its own flight's
-     * join. The table only ever WIDENS: the
+     * join. 15-e64 THE MODEL-ROUTE RETIREMENT: the two parked train_door
+     * block rows (p389:c3,r5 / c3,r6) were REMOVED — their captured
+     * meshes replay through the #q channel and the tiles shadowed it
+     * since e55 (110 rows stand). The table only ever WIDENS: the
      * union law keeps every committed row verbatim and the next harvest
      * adds the fresh RED census cells. States without a capture row keep
      * every legacy channel unchanged. The pick = the 14-e167 per-cell

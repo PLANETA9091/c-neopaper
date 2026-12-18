@@ -7373,14 +7373,20 @@ public final class F2vPack {
                                 + Integer.toHexString(argb & 0xFFFFFF)
                                 + " want " + Integer.toHexString(want));
             }
-            // the REAL classpath table (the committed harvest): 112 rows,
+            // the REAL classpath table (the committed harvest): 110 rows,
             // the e52 kept + the e53/e54 widenings + the e55 loop tick and
-            // train_door widening, four families, every row valid
+            // train_door widening, four families, every row valid; 15-e64:
+            // the two parked train_door block rows retired to the model
+            // route (their captured meshes replay through the #q channel —
+            // the tiles shadowed it since e55), the route SHRINKS (the e58
+            // never-extend law holds)
             GalleryPack.pixelCaptureOverride = null;
             List<GalleryPack.PixelCapture> real = GalleryPack.pixelCaptures();
-            expect(failures, real.size() == 112,
-                    "pixel route: the harvest table rides 112 rows (80 kept"
-                            + " + 27 train_door + 5 healed), got " + real.size());
+            expect(failures, real.size() == 110,
+                    "pixel route: the harvest table rides 110 rows (80 kept"
+                            + " + 25 train_door + 5 healed — the e64 retirement"
+                            + " removed the two shadowed block tiles), got "
+                            + real.size());
             boolean allFamily = true;
             for (GalleryPack.PixelCapture r : real) {
                 if (!r.state().startsWith("supplementaries:barnacles")
