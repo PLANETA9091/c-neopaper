@@ -6905,6 +6905,7 @@ public final class F2vPack {
         zeroAreaHygieneSelftest(failures);
         deplaneBoxifySelftest(failures);
         bothSideZeroPlanesSelftest(failures);
+        itemBothSidePlanesSelftest(failures);
         lightRatioBakeSelftest(failures);
         lightGradientSelftest(failures);
         cavityShadeSelftest(failures);
@@ -8840,6 +8841,106 @@ public final class F2vPack {
         // byte-identical (the single-pass law's own receipt)
         expect(failures, GalleryPack.bothSideZeroPlanes("fixture:deplane#qmesh", mesh, new ArrayList<>()).equals(out),
                 "bothside: the pass is deterministic on the captured mesh");
+    }
+
+    /**
+     * 15-e72 THE ITEM-CHANNEL BOTHSIDES PORT'S OWN FIXTURE (the e39
+     * bothSideZeroPlanesSelftest's item-channel sibling, the
+     * item-sprite-dig-e65 battery leg's own pin): the mesh carries the item
+     * channel's own classes — the front/back faces (z-const, the
+     * proven-live class), the window cutout's interior walls (x/y-const,
+     * the flip class), the outline wall (the bbox boundary, verbatim). The
+     * pins: the row algebra 1+1+1+2+2+1 = 8, the flipped copies swap the
+     * vertex groups whole and keep the scalar columns, the receipt rides
+     * the "item-both" tag ONLY (the block receipt's "deplane-both" never
+     * leaks through the port), the scope set carries EXACTLY the battery's
+     * measured class (the four p8 item reds — the e65 dig's own CELLS), the
+     * gate rides OFF (the null-control law's own pin — the flip ON = the
+     * port's own A/B flight, never an accidental ride), the determinism.
+     */
+    private static void itemBothSidePlanesSelftest(List<String> failures) {
+        String front = zeroAreaRow("create:item/train_door",
+                new double[][]{{0, 0, 8.5, 0.0156, 0.0156}, {16, 0, 8.5, 15.9844, 0.0156},
+                        {16, 16, 8.5, 15.9844, 15.9844}, {0, 16, 8.5, 0.0156, 15.9844}});
+        String back = zeroAreaRow("create:item/train_door",
+                new double[][]{{16, 0, 7.5, 15.9844, 0.0156}, {0, 0, 7.5, 0.0156, 0.0156},
+                        {0, 16, 7.5, 0.0156, 15.9844}, {16, 16, 7.5, 15.9844, 15.9844}});
+        String xwall = zeroAreaRow("create:item/train_door",
+                new double[][]{{5, 4.99, 8.5, 6, 10}, {5, 4.99, 7.5, 6, 11},
+                        {5, 10, 7.5, 11, 11}, {5, 10, 8.5, 11, 10}});
+        String ywall = zeroAreaRow("create:item/train_door",
+                new double[][]{{5, 10, 8.5, 6, 10}, {10, 10, 8.5, 11, 10},
+                        {10, 10, 7.5, 11, 11}, {5, 10, 7.5, 6, 11}});
+        String outline = zeroAreaRow("create:item/train_door",
+                new double[][]{{0, 0, 8.5, 0, 0}, {0, 0, 7.5, 0, 1},
+                        {0, 16, 7.5, 1, 15}, {0, 16, 8.5, 0, 16}});
+        List<String> mesh = List.of("# cimscene native mesh v1", front, back, xwall, ywall, outline);
+        List<String> warnings = new ArrayList<>();
+        List<String> out = GalleryPack.itemBothSidePlanes("fixture:item#qmesh", mesh, warnings);
+        // the row algebra: the comment verbatim + the front + the back + the
+        // two interior walls TWICE (own + flipped) + the outline verbatim
+        // = 1+1+1+2+2+1 = 8
+        expect(failures, out.size() == 8,
+                "itemboth: 1+1+1+2+2+1 rows expected, got " + out.size());
+        expect(failures, out.get(0).equals(mesh.get(0)),
+                "itemboth: the comment row rides verbatim");
+        expect(failures, out.get(1).equals(mesh.get(1)),
+                "itemboth: the front face rides byte-identical");
+        expect(failures, out.get(2).equals(mesh.get(2)),
+                "itemboth: the back face rides byte-identical");
+        expect(failures, out.get(3).equals(mesh.get(3)),
+                "itemboth: the x-wall's own row rides in place");
+        expect(failures, out.get(5).equals(mesh.get(4)),
+                "itemboth: the y-wall's own row rides in place");
+        expect(failures, out.get(7).equals(mesh.get(5)),
+                "itemboth: the outline wall (the mesh's own skin) rides verbatim");
+        expect(failures, warnings.stream().anyMatch(w -> w.startsWith(
+                        "item-both fixture:item#qmesh")),
+                "itemboth: the receipt rides the item-both tag");
+        expect(failures, warnings.stream().noneMatch(w -> w.startsWith("deplane-both")),
+                "itemboth: the block receipt's tag never leaks through the port");
+        // the flipped copies: the vertex groups swap whole, every column
+        // rides its vertex, the scalar columns byte-kept (the x-wall's flip
+        // at 4, the y-wall's flip at 6)
+        for (int[] pin : new int[][]{{3, 4}, {5, 6}}) {
+            String own = out.get(pin[0]);
+            String flip = out.get(pin[1]);
+            String[] oc = own.split("\t", -1);
+            String[] fc = flip.split("\t", -1);
+            boolean groupsSwapped = true;
+            boolean tailKept = fc[0].equals(oc[0]) && fc[1].equals(oc[1]) && fc[2].equals(oc[2])
+                    && fc[fc.length - 3].equals(oc[oc.length - 3])
+                    && fc[fc.length - 2].equals(oc[oc.length - 2])
+                    && fc[fc.length - 1].equals(oc[oc.length - 1]);
+            for (int i = 0; i < 4 && groupsSwapped; i++) {
+                int src = 3 + (3 - i) * 5;
+                int dst = 3 + i * 5;
+                for (int col = 0; col < 5 && groupsSwapped; col++) {
+                    groupsSwapped = fc[dst + col].equals(oc[src + col]);
+                }
+            }
+            expect(failures, groupsSwapped && tailKept,
+                    "itemboth: the flipped copy swaps the vertex groups whole "
+                            + "and keeps the scalar columns (row " + pin[0] + "->" + pin[1] + ")");
+        }
+        // the scope pin: EXACTLY the battery's measured class (the four p8
+        // item reds — the e65 dig's own CELLS)
+        expect(failures, GalleryPack.ITEM_BOTHSIDES_CLASS.size() == 4
+                && GalleryPack.ITEM_BOTHSIDES_CLASS.contains("create:train_door")
+                && GalleryPack.ITEM_BOTHSIDES_CLASS.contains("create:vertical_framed_glass_pane")
+                && GalleryPack.ITEM_BOTHSIDES_CLASS.contains(
+                        "create:waxed_weathered_copper_shingle_slab")
+                && GalleryPack.ITEM_BOTHSIDES_CLASS.contains("create:wheat_flour"),
+                "itemboth: the scope carries exactly the battery's measured class");
+        // the gate pin: the null-control law rides OFF (the flip ON = the
+        // port's own A/B flight, never an accidental ride)
+        expect(failures, !GalleryPack.ITEM_BOTHSIDES_LIVE,
+                "itemboth: the gate rides OFF (the null-control law, the e66/e70/e71 standing)");
+        // determinism: the second pass over the CAPTURED mesh rides
+        // byte-identical (the single-pass law's own receipt)
+        expect(failures, GalleryPack.itemBothSidePlanes("fixture:item#qmesh", mesh,
+                new ArrayList<>()).equals(out),
+                "itemboth: the pass is deterministic on the captured mesh");
     }
 
     /** One 42-col capture row: sprite, flags, 4 verts (pos+uv), 12 vertex

@@ -4377,6 +4377,57 @@ public final class GalleryPack {
         return out;
     }
 
+    /**
+     * 15-e72 THE ITEM-CHANNEL BOTHSIDES PORT — the item-sprite-dig-e65.json
+     * next-legs pre-registration's own battery leg, the e39/e40 machinery's
+     * item-channel port (the same replay law the block channel receipted).
+     * THE LEG'S DEFINITION (the e65 pre-registration's own words): the
+     * both-sides winding replay A/B'd on its own flight, the ae judge per
+     * the ladder's own law — the walls' cull-side question dies or the law
+     * lands. THE STANDING (the e66 winding-side identity receipt + the
+     * e70/e71 law): the e66 dig closed the cull-side question BY THE SOURCE
+     * READING (the truth renders the same mesh through the same route with
+     * the same windings — the away-winding walls die in BOTH renders, the
+     * predicted delta 0) and the e71 boundary-content dig verified the cull
+     * identity at the RENDER level ("the wall STRUCTURE rides on both
+     * stacks") — so this port rides ONLY AS THE NULL CONTROL: the gate
+     * ({@link #ITEM_BOTHSIDES_LIVE}) stays OFF and flips ON only on the
+     * port's own A/B flight, the day a route lands (the e66 law: "the
+     * bothsides port rides ONLY as the null control if the battery flies").
+     * THE SCOPE LAW: the battery's measured class ONLY — the four p8 item
+     * reds ({@link #ITEM_BOTHSIDES_CLASS}, the e65 dig's own CELLS); the
+     * item channel's other meshes ride verbatim (the funnel-family scope
+     * precedent: the battery's measured anchor class only, the ladder
+     * widens BY RECEIPT; the iprobe staging's own ids stay outside the set —
+     * the probe ctl arm's byte-identity control survives untouched).
+     * THE REPLAY: {@link #bothSideZeroPlanes}'s own selector and row algebra
+     * ride verbatim (the interior perpendicular rows — min span under
+     * {@link #DEPLANE_THIN_DIM}, thin axis x/y — ride TWICE: the row
+     * verbatim + the flipped copy, the vertex groups swapped whole, every
+     * column rides its vertex, the Newell normal flips, the position set
+     * byte-equal; the z-const rows and the boundary planes ride verbatim;
+     * ZERO geometry change — no parallax, no new silhouette). The pre_flight
+     * measured receipt (the #801 seed dump, the selector replicated
+     * offline): the flip sets = the door 13 of 16 rows, the pane 22 of 28,
+     * the slab 0 (a real box — every face touches the mesh's own bbox, the
+     * interior law keeps it verbatim), the flour 24 of 26; the flip x
+     * away-winding overlap = 5/11/0/14 rows (the copies face the page
+     * camera — the A/B flight's expected read splits by the class, see the
+     * worklog's 15-e72 pre-registration).
+     * THE RECEIPT rides the pack-build warnings (the 14-e162 provenance
+     * contract): one "item-both" line per touched mesh, never silent (the
+     * item port's own tag — the block channel's "deplane-both" line stays
+     * the block receipt).
+     */
+    static List<String> itemBothSidePlanes(String itemId, List<String> rows, List<String> warnings) {
+        List<String> replayWarnings = new ArrayList<>();
+        List<String> out = bothSideZeroPlanes(itemId, rows, replayWarnings);
+        for (String w : replayWarnings) {
+            warnings.add("item-both" + w.substring("deplane-both".length()));
+        }
+        return out;
+    }
+
     static String synthesizeQuadModel(List<Path> jars, String hash, String modelFile, String ref,
                                               TreeMap<String, byte[]> entries,
                                               List<String> warnings, boolean block,
@@ -4470,6 +4521,35 @@ public final class GalleryPack {
      *  #fb companion mechanism (the 14-cy.2 fullbright split's own route)
      *  carries the per-row pins. */
     static final boolean DEPLANE_LIVE = false;
+
+    /** 15-e72 THE ITEM-CHANNEL BOTHSIDES GATE — the e65 battery leg's own
+     *  lever, the port ({@link #itemBothSidePlanes}) rides the four p8 item
+     *  reds' meshes under this gate. OFF = the null control's own law (the
+     *  e66 winding-side identity receipt + the e70/e71 standing: the port
+     *  stays the null control for the day a route lands) — the pack build
+     *  stays byte-identical, nothing it measures moves. The flip ON = the
+     *  port's own A/B flight (the one-constant commit), the pre-registered
+     *  read rides the worklog's 15-e72 entry: the winding-side flips'
+     *  copies never visible (the inert class — byte-equal), the
+     *  away-winding flips' copies face the page camera (the visible class —
+     *  the movement or the funnel's occlusion null; a heal is NOT the
+     *  predicted read, the identity law names it false); the judge = the
+     *  four cells' ae + the item pages' joins + the "item-both" receipt
+     *  lines' flip counts; a regression = the gate closes (the e41
+     *  precedent), a heal = the identity law contradicted (the next dig's
+     *  axis), byte-equal everywhere = the cull-side question closed at the
+     *  RENDER level (the e66 desk kill's measured confirmation). */
+    static final boolean ITEM_BOTHSIDES_LIVE = false;
+    /** 15-e72 THE ITEM-CHANNEL BOTHSIDES SCOPE — the battery's measured
+     *  class ONLY (the e65 dig's own four CELLS: the four p8 item reds, the
+     *  standing ae 60893/80476/76118/62405). The item channel's other
+     *  meshes ride verbatim; the iprobe staging's own ids stay outside (the
+     *  probe ctl arm's byte-identity control survives). */
+    static final java.util.Set<String> ITEM_BOTHSIDES_CLASS = java.util.Set.of(
+            "create:train_door",
+            "create:vertical_framed_glass_pane",
+            "create:waxed_weathered_copper_shingle_slab",
+            "create:wheat_flour");
 
     /** 15-e45 THE CAVITY-SHADE ROUTE (the dig's leg 5 — the e44
      * pre-registration's own lever, the SHADE axis executed): the pixel
@@ -5654,6 +5734,19 @@ public final class GalleryPack {
             // flights' neutral read: the flips never reach the family's
             // ae); the method + its fixture stay (the algebra receipted).
             capturedRows = bothSideZeroPlanes(stateKey, capturedRows, warnings);
+        }
+        // 15-e72 THE ITEM-CHANNEL BOTHSIDES PORT (the item-sprite-dig-e65
+        // next-legs pre-registration's own battery leg, the e39/e40
+        // machinery's item-channel port): the four p8 item reds' meshes ride
+        // the same replay under the battery's own gate — GATED OFF (the
+        // e66/e70/e71 null-control law: the port stays the null control for
+        // the day a route lands; the item channel stays at the e330 skip
+        // while the gate is off — the e34 law's own scope note stands
+        // verbatim). The flip ON = the port's own A/B flight (the
+        // one-constant commit); the expected read + the outcome laws ride
+        // the worklog's 15-e72 pre-registration.
+        if (ITEM_BOTHSIDES_LIVE && !block && ITEM_BOTHSIDES_CLASS.contains(stateKey)) {
+            capturedRows = itemBothSidePlanes(stateKey, capturedRows, warnings);
         }
         // 15-e45 THE CAVITY-SHADE GATE (the dig's leg 5, the shade axis):
         // the funnel family's north-facing states ride the measured
