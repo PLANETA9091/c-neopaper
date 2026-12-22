@@ -136,36 +136,63 @@ public final class CimPlugin extends JavaPlugin implements Listener {
     private boolean packAutoOffer;
     private boolean packAutoOfferRequired = true;
 
+    // The 15-e74 boot-phase receipt (the profiling boot ratio's own dig — the
+    // honest answer to "which phase grew"): every onEnable phase stamps the
+    // elapsed of the PREVIOUS phase, one additive marker each, plus the total.
+    // Report-only: no gate reads these lines — the dig does. The format is
+    // strict and greppable: "boot phase: <name>=<ms> ms".
+    private long phaseStamp;
+
+    private void bootPhase(String name) {
+        long now = System.nanoTime();
+        if (phaseStamp != 0) {
+            log().info(LOG_PREFIX + "boot phase: " + name + "="
+                    + ((now - phaseStamp) / 1_000_000) + " ms");
+        }
+        phaseStamp = now;
+    }
+
     private Logger log() {
         return getLogger();
     }
 
     @Override
     public void onEnable() {
+        phaseStamp = System.nanoTime();
         log().info(LOG_PREFIX + "paper plugin enabled (bridge lifecycle owner)");
         log().info(LOG_PREFIX + "status: module=native (CRUSSTY), layer=mini NeoForge 1.21.1");
         getServer().getPluginManager().registerEvents(this, this);
         netWatch = new NetWatch(this);
+        bootPhase("netwatch");
         // Modded biomes as REAL server registry entries (definitions built by
         // the Rust module). Runs before the world loads, so chunks can carry
         // the modded biome ids and the client gets them through the normal
         // configuration sync.
         dev.cim.paper.BiomeRegistry.install(getServer().getWorldContainer().toPath().toAbsolutePath(), log());
+        bootPhase("biomes");
         // Modded enchantments as REAL entries of the server enchantment registry
         // (definitions from the Rust module, crates/cim-enchant).
         dev.cim.paper.EnchantRegistry.install(getServer().getWorldContainer().toPath().toAbsolutePath(), log());
         // Modded damage types (crates/cim-damage): death messages and mod-caused damage.
         dev.cim.paper.DamageTypeRegistry.install(getServer().getWorldContainer().toPath().toAbsolutePath(), log());
+        bootPhase("enchant+damage");
         // One-time fetch of the vanilla 1.21.1 client jar for the server-side screen scanner (off-thread).
         dev.f2v.vm.discovery.VanillaClientJar.startAsync(Path.of(System.getProperty("user.dir", ".")));
         f2vInit();
+        bootPhase("f2v-init");
         getServer().getPluginManager().registerEvents(new NativeModCommands(this), this);
         // Modded enchantments only on the modded items they belong to (see EnchantGate).
         getServer().getPluginManager().registerEvents(new EnchantGate(), this);
+        bootPhase("commands+gate");
         f2vAutoOfferInit();
+        bootPhase("f2v-offer");
         // Slice 1 of mod world generation: new overworld chunks get the mods' biome-modifier features.
         dev.cim.worldgen.ModWorldgen.start(this, f2v == null ? List.of() : f2v.blocks());
+        bootPhase("worldgen");
         dev.cim.hud.HudBootstrap.enable(this);
+        bootPhase("hud");
+        log().info(LOG_PREFIX + "boot phase: onEnable total="
+                + ((System.nanoTime() - phaseStamp) / 1_000_000) + " ms");
     }
 
     // ---- F2V 2.0 visual pipeline (M5.2) ---------------------------------------
