@@ -115,7 +115,14 @@ jobs:
   budget:
     name: bare vs engine-module boot + RSS budget
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 15-e74: five boots per leg — the bare leg's noise band measured 8.4-11.8s
+    # across six boots of ONE commit (profiling 51062151776 attempts 1-2), the
+    # 3-boot medians still swung the ratio 1.302..1.319 with the modded leg
+    # in-band both times. The limits did NOT move (the 1.25/400 law stands —
+    # the same receipt the 3-boot fix made in 2026-11: "the limits did not
+    # move; the measurement got honest"); the medians of 5 separate the true
+    # ratio from the band (a real >1.25 regression still reds).
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -190,15 +197,18 @@ jobs:
             "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.265/neoforge-21.1.265-installer.jar"
           "$JAVA_HOME_21_X64/bin/java" -jar nf-installer.jar --installServer layer1211
 
-      - name: boot A — bare Paper (x3, the median is the datum)
+      - name: boot A — bare Paper (x5, the median is the datum)
         run: |
           # The single-sample ratio measured unstable (0.879 green on
           # #e943e2e -> 1.284 red on #dfe859bf): bare Paper swung 13.840s ->
           # 11.295s (a 22% swing the c-imagine merge cannot touch), so the
           # modded/bare ratio crossed the 1.25 limit on runner noise alone.
-          # The limits did NOT move; the measurement got honest: 3 boots per
-          # leg, the gate compares MEDIANS (scripts/perf/boot-budget.py).
-          for i in 1 2 3; do
+          # The limits did NOT move; the measurement got honest: first 3 boots
+          # per leg, the gate compares MEDIANS (scripts/perf/boot-budget.py);
+          # since 15-e74 the bare leg's own band (8.4-11.8s on one commit)
+          # asked for 5 — the noise class's own receipt rides the workflow
+          # header above.
+          for i in 1 2 3 4 5; do
             cp -r tmpl bare-$i && cd bare-$i
             set +e
             ( while true; do ps -o rss= -C java >> rss.log 2>/dev/null || true; sleep 2; done ) &
@@ -208,9 +218,9 @@ jobs:
             cd ..
           done
 
-      - name: boot B — Paper + engine module (x3, the median is the datum)
+      - name: boot B — Paper + engine module (x5, the median is the datum)
         run: |
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             cp -r tmpl modded-$i
             unzip -o dist/module-imagine.zip -d modded-$i/modules/
             cp java/cim-bootstrap/build/cim-bootstrap.jar modded-$i/modules/imagine/cim-bootstrap.jar
@@ -242,7 +252,7 @@ jobs:
           set -o pipefail
           # Paper reaching Done is insufficient if the hosted layer failed —
           # EVERY modded boot must carry the full marker set, not just one.
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             grep -Fq '[c-imagine] layer boot ok' modded-$i/boot.log
             grep -Fq '[c-imagine] mod execution ok' modded-$i/boot.log
             grep -Fq '[cimtest_heavy] mod constructed' modded-$i/boot.log
@@ -256,7 +266,7 @@ jobs:
           # 14-dx THE CONTRACT RECEIPT: every boot.log must carry the pinned
           # heap flags in its [launcher] exec line — this is the assertion
           # the 14-dr sed never had (the key was dead and nothing noticed).
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             grep -Fq -- '-Xms768M -Xmx768M' bare-$i/boot.log
             grep -Fq -- '-Xms768M -Xmx768M' modded-$i/boot.log
             grep -Fq -- '-XX:+AlwaysPreTouch' bare-$i/boot.log
@@ -264,12 +274,12 @@ jobs:
           done
           BARE_ARGS=""
           MODDED_ARGS=""
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             BARE_ARGS="$BARE_ARGS --bare bare-$i"
             MODDED_ARGS="$MODDED_ARGS --modded modded-$i"
           done
           python3 scripts/perf/boot-budget.py $BARE_ARGS $MODDED_ARGS | tee -a "$GITHUB_STEP_SUMMARY"
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             python3 scripts/perf/tick-budget.py modded-$i/boot.log | tee -a "$GITHUB_STEP_SUMMARY"
           done
           # THE 20-TPS LAW (owner directive 2026-12-21, docs/ARCHITECTURE.md 4.6):
@@ -279,7 +289,7 @@ jobs:
           # (tick-budget above) stays untouched; the cadence is the honest MSPT
           # datum on both stacks, and the worst single period rides the summary
           # receipted, never budgeted.
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             python3 scripts/perf/tick-tps-gate.py modded-$i/boot.log | tee -a "$GITHUB_STEP_SUMMARY"
           done
 

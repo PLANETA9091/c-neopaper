@@ -194,7 +194,7 @@ This keeps the GC of both worlds decoupled despite the shared heap.
 
 | Metric | Budget (CI gate, `profiling.yml`) |
 |---|---|
-| Boot time delta vs bare Paper | ≤ 25% (relaxed until M3; tightened each milestone) |
+| Boot time delta vs bare Paper | ≤ 25% of the per-leg MEDIANS — 5 boots per leg since 2026-12-22 (the bare leg's own band measured 8.4–11.8 s across six boots of one commit; the limits unchanged, the measurement got honest — the 2026-11 3-boot receipt's own law) |
 | Steady RSS delta, no mods loaded | ≤ 400 MiB absolute gate at M0; target ≤ 3% at M4+ |
 | Steady RSS delta, modpack loaded | ≤ modpack's own NeoForge RSS × 1.15 |
 | Steady CPU delta, idle | ≤ 2% of one core |
