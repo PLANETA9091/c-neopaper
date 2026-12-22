@@ -140,8 +140,12 @@ public final class CimPlugin extends JavaPlugin implements Listener {
     // honest answer to "which phase grew"): every onEnable phase stamps the
     // elapsed of the PREVIOUS phase, one additive marker each, plus the total.
     // Report-only: no gate reads these lines — the dig does. The format is
-    // strict and greppable: "boot phase: <name>=<ms> ms".
+    // strict and greppable: "boot phase: <name>=<ms> ms". phaseStart pins the
+    // onEnable origin once — the first flight's total read 0 ms because the
+    // hud stamp reset the phase cursor before the total line (the honest bug
+    // receipt rides the 15-e74 worklog entry).
     private long phaseStamp;
+    private long phaseStart;
 
     private void bootPhase(String name) {
         long now = System.nanoTime();
@@ -158,7 +162,8 @@ public final class CimPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
-        phaseStamp = System.nanoTime();
+        phaseStart = System.nanoTime();
+        phaseStamp = phaseStart;
         log().info(LOG_PREFIX + "paper plugin enabled (bridge lifecycle owner)");
         log().info(LOG_PREFIX + "status: module=native (CRUSSTY), layer=mini NeoForge 1.21.1");
         getServer().getPluginManager().registerEvents(this, this);
@@ -192,7 +197,7 @@ public final class CimPlugin extends JavaPlugin implements Listener {
         dev.cim.hud.HudBootstrap.enable(this);
         bootPhase("hud");
         log().info(LOG_PREFIX + "boot phase: onEnable total="
-                + ((System.nanoTime() - phaseStamp) / 1_000_000) + " ms");
+                + ((System.nanoTime() - phaseStart) / 1_000_000) + " ms");
     }
 
     // ---- F2V 2.0 visual pipeline (M5.2) ---------------------------------------
