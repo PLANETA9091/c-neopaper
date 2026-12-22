@@ -48,6 +48,7 @@ jobs:
           python3 scripts/perf/test-criterion-gate.py
           python3 scripts/perf/test-boot-budget.py
           python3 scripts/perf/test-tick-budget.py
+          python3 scripts/perf/test-tick-tps-gate.py
       - name: measure baseline source on this runner
         run: |
           set -euo pipefail
@@ -270,6 +271,16 @@ jobs:
           python3 scripts/perf/boot-budget.py $BARE_ARGS $MODDED_ARGS | tee -a "$GITHUB_STEP_SUMMARY"
           for i in 1 2 3; do
             python3 scripts/perf/tick-budget.py modded-$i/boot.log | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          # THE 20-TPS LAW (owner directive 2026-12-21, docs/ARCHITECTURE.md 4.6):
+          # the probe's own tick-event cadence receipts the server's REAL
+          # inter-tick period under the known 10ms load — 20 TPS held (mean
+          # period <= 52.0ms) or the gate reds. The burn's self-timed overshoot
+          # (tick-budget above) stays untouched; the cadence is the honest MSPT
+          # datum on both stacks, and the worst single period rides the summary
+          # receipted, never budgeted.
+          for i in 1 2 3; do
+            python3 scripts/perf/tick-tps-gate.py modded-$i/boot.log | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
       - uses: actions/upload-artifact@v4

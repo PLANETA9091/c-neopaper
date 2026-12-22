@@ -198,7 +198,16 @@ This keeps the GC of both worlds decoupled despite the shared heap.
 | Steady RSS delta, no mods loaded | ≤ 400 MiB absolute gate at M0; target ≤ 3% at M4+ |
 | Steady RSS delta, modpack loaded | ≤ modpack's own NeoForge RSS × 1.15 |
 | Steady CPU delta, idle | ≤ 2% of one core |
+| Tick cadence under the 10 ms/tick burn (600 ticks) | mean inter-tick period ≤ 52.0 ms — 20 TPS held with the standing 2 ms schedule budget (`tick-tps-gate.py`); worst single period receipted, never budgeted |
 | Native codec paths | criterion baseline: no regression > 10% vs cached baseline |
+
+The tick cadence is the honest MSPT datum (owner directive 2026-12-21, "20 TPS
+and comfortable MSPT — but honest"): the heavy probe stamps each server-tick
+event entry while armed, so the mean period between consecutive ticks is the
+server's real schedule cost on both stacks — not the burn loop's self-timing
+that the overshoot gate reads. When the mean period exceeds 50 ms the server
+can no longer hold 20 TPS under the known load and the gate fails; a runner
+noise swing cannot hide behind a self-paced measurement.
 
 The module ships a JVMTI-based watchdog (M2): heap sampling of the layer's classloader
 domain, GC-pressure hints, and hard aborts when the budget is breached — the "не жрёт"

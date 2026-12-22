@@ -28,9 +28,19 @@ import org.slf4j.LoggerFactory;
  *
  * <pre>
  * [cimtest_heavy] load armed: msPerTick=12 ticks=200
- * [cimtest_heavy] load running: tick=100/200 overMs=12.4
- * [cimtest_heavy] load done: ticks=200 overMsTotal=2480.0 avgMsPerTick=12.4
+ * [cimtest_heavy] load running: tick=100/200 spentMs=12.4
+ * [cimtest_heavy] load done: ticks=200 overMsTotal=2480 avgOverMsPerTick=12.40
+ * [cimtest_heavy] load cadence: ticks=200 gaps=199 periodTotalMs=10050 avgPeriodMsPerTick=50.50 maxPeriodMs=52.10
  * </pre>
+ *
+ * <p>The cadence line is the 20-TPS law's own datum (owner directive
+ * 2026-12-21): the period between consecutive server-tick event entries
+ * while armed is the server's REAL inter-tick schedule cost — if the mean
+ * period exceeds the 50 ms schedule budget, the server is no longer running
+ * 20 TPS under the known load. It is measured from the tick event itself on
+ * both stacks (real NeoForge 1.21.1 and the c-imagine layer), never from the
+ * burn's self-timing; the worst single period rides the receipt ungated
+ * (GC pauses are receipted, not budgeted).
  *
  * <p>Server-side only (no client classes). The heavy mod must behave
  * identically on a real NeoForge 1.21.1 server and inside the c-imagine
@@ -50,6 +60,16 @@ public final class CimTestHeavyMod {
     private int totalTicks;
     private long totalOverNanos;
     private int overTicks;
+
+    // The 20-TPS cadence receipt: the period between consecutive tick-event
+    // entries while armed (the first armed tick has no predecessor and starts
+    // the chain, never contributes a gap). Measured at handler ENTRY — before
+    // the burn — so the period carries the whole tick's schedule cost.
+    private boolean cadenceStarted;
+    private long cadenceStampNanos;
+    private long cadenceTotalNanos;
+    private long cadenceMaxNanos;
+    private int cadenceGaps;
 
     public CimTestHeavyMod(IEventBus modBus) {
         NeoForge.EVENT_BUS.register(this);
@@ -104,6 +124,11 @@ public final class CimTestHeavyMod {
         this.budgetNanosPerTick = msPerTick * 1_000_000L;
         this.totalOverNanos = 0;
         this.overTicks = 0;
+        this.cadenceStarted = false;
+        this.cadenceStampNanos = 0;
+        this.cadenceTotalNanos = 0;
+        this.cadenceMaxNanos = 0;
+        this.cadenceGaps = 0;
         LOGGER.info("[cimtest_heavy] load armed: msPerTick={} ticks={}", msPerTick, ticks);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             p.displayClientMessage(Component.literal(
@@ -118,6 +143,20 @@ public final class CimTestHeavyMod {
         }
         int tick = totalTicks - remainingTicks + 1;
         long start = System.nanoTime();
+        if (cadenceStarted) {
+            // The real inter-tick period: this tick's entry stamp minus the
+            // previous tick's entry stamp. System.nanoTime is monotonic per
+            // JLS; a defensive guard keeps a negative reading out of the sum
+            // without ever inventing data.
+            long period = start - cadenceStampNanos;
+            if (period >= 0) {
+                cadenceTotalNanos += period;
+                cadenceMaxNanos = Math.max(cadenceMaxNanos, period);
+                cadenceGaps++;
+            }
+        }
+        cadenceStarted = true;
+        cadenceStampNanos = start;
         burn(budgetNanosPerTick);
         long spent = System.nanoTime() - start;
         // overMs: the tick's own wall cost of the burn loop (the burn self-
@@ -137,6 +176,16 @@ public final class CimTestHeavyMod {
             double avgMs = totalTicks > 0 ? (totalOverNanos / (double) totalTicks) / 1_000_000.0 : 0.0;
             LOGGER.info("[cimtest_heavy] load done: ticks={} overMsTotal={} avgOverMsPerTick={}",
                     totalTicks, totalOverNanos / 1_000_000, String.format("%.2f", avgMs));
+            // The cadence receipt rides AFTER the completion line (the
+            // consumer requires the completed load before its cadence). A
+            // single-tick arm has no observable gap and emits no cadence line
+            // — an honest absence, never a zero dressed as a datum.
+            if (cadenceGaps > 0) {
+                double avgPeriodMs = (cadenceTotalNanos / (double) cadenceGaps) / 1_000_000.0;
+                LOGGER.info("[cimtest_heavy] load cadence: ticks={} gaps={} periodTotalMs={} avgPeriodMsPerTick={} maxPeriodMs={}",
+                        totalTicks, cadenceGaps, cadenceTotalNanos / 1_000_000,
+                        String.format("%.2f", avgPeriodMs), String.format("%.2f", cadenceMaxNanos / 1_000_000.0));
+            }
         }
     }
 

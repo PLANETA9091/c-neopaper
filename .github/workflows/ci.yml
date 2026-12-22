@@ -40,6 +40,7 @@ jobs:
           python3 scripts/perf/test-criterion-gate.py
           python3 scripts/perf/test-boot-budget.py
           python3 scripts/perf/test-tick-budget.py
+          python3 scripts/perf/test-tick-tps-gate.py
 
   rust:
     name: rust (fmt, clippy, test, release build)
