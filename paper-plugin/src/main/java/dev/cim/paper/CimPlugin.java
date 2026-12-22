@@ -577,7 +577,12 @@ public final class CimPlugin extends JavaPlugin implements Listener {
         String url = visualPack.url();
         if (player.getAddress() != null && player.getAddress().getAddress() != null
                 && player.getAddress().getAddress().isLoopbackAddress()) {
-            url = url.replaceFirst("://[^:/]+", "://127.0.0.1");
+            // Preserve explicit CDN URLs. For generated URLs use the actual
+            // listener, including IPv6 literals and non-wildcard binds.
+            if (dev.cim.f2v.PackOffer.text("cim.f2v.publicUrl",
+                    System.getenv("CIM_F2V_PUBLIC_URL"), null) == null) {
+                url = visualPack.localUrl();
+            }
         }
         player.setResourcePack(url,
                 java.util.HexFormat.of().parseHex(visualPack.sha1()), required);

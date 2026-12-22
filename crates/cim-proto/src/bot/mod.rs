@@ -6,7 +6,7 @@
 //!    known packs, registry_data parse → dynamic-registry census) → play;
 //! 2. play maintenance: accept teleportation (echoing pos — 777 format),
 //!    player_loaded, client_tick_end + move_player.pos_rot ticks, keep_alive,
-//!    chunk_batch_received, resource-pack declined;
+//!    chunk_batch_received, resource-pack acknowledgement;
 //! 3. observation legs asserted by the integration matrix:
 //!    add_entity(oak_boat via the measured table), set_entity_data for that
 //!    id, post_effects apply `[minecraft:creeper]` + clear `[]`,
@@ -407,10 +407,7 @@ fn handle_configuration(
             send(conn, wire::CS_PONG, pk::en_pong(id))
         }
         wire::CC_RESOURCE_PACK_PUSH => {
-            // uuid (16 bytes) + url + hash + forced + prompt — only the uuid
-            // is needed to answer. The F2V 2.0 visual contract REQUIRES the
-            // pack: a vanilla client with server packs enabled walks
-            // ACCEPTED -> SUCCESSFULLY_LOADED (decline was the M4-era stub).
+            // The integration job checks the exact URL and digest sent on the wire.
             let mut c = crate::ReadCursor::new(&frame.payload);
             let id = c.read_uuid().map_err(|e| e.to_string())?;
             eprintln!("[cimbot] config: resource pack push -> accepted (F2V visual pack)");
@@ -419,6 +416,19 @@ fn handle_configuration(
                 wire::CS_RESOURCE_PACK,
                 pk::en_resource_pack_action(id, wire::RESOURCE_PACK_ACCEPTED),
             )?;
+            if let Some(script) = std::env::var_os("CIMBOT_PACK_VERIFIER") {
+                let url = c.read_string(32767).map_err(|e| e.to_string())?;
+                let digest = c.read_string(40).map_err(|e| e.to_string())?;
+                let status = std::process::Command::new("python3")
+                    .arg(script)
+                    .arg(url)
+                    .arg(digest)
+                    .status()
+                    .map_err(|e| format!("pack verifier: {e}"))?;
+                if !status.success() {
+                    return Err(format!("resource pack verification failed: {status}"));
+                }
+            }
             send(
                 conn,
                 wire::CS_RESOURCE_PACK,

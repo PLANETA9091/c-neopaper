@@ -223,6 +223,7 @@ jobs:
               grep -q "Done (" srv/boot.log 2>/dev/null && break
               sleep 2
             done
+            export CIMBOT_PACK_VERIFIER=scripts/verify-f2v-download.py
             ./target/release/cimbot --host 127.0.0.1 --port 25565 --name cimbot \
               --timeout 150 --no-expect-block \
               --expect-extra-entity minecraft:item_display \
