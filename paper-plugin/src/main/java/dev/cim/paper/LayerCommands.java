@@ -66,7 +66,8 @@ final class LayerCommands implements Listener {
         info.getAsJsonArray("children").forEach(e -> names.add(e.getAsString()));
         map.register("neoforge", new Command(root) {
             @Override public boolean execute(CommandSender sender, String label, String[] args) {
-                if (!(sender instanceof Player p)) {
+                if (!(sender instanceof Player p) || args.length == 0
+                        || (args.length == 1 && args[0].equalsIgnoreCase("help") && !names.contains("help"))) {
                     sender.sendMessage("NeoForge /" + root + " " + names);
                     return true;
                 }
@@ -131,14 +132,18 @@ final class LayerCommands implements Listener {
             p.sendMessage("Unsupported NeoForge menu layout.");
             return;
         }
-        var inventory = Bukkit.createInventory(null, slots.size(), "/" + root);
+        var current = p.getOpenInventory().getTopInventory();
+        var next = new View(root, result.get("id").getAsInt(), p.getUniqueId());
+        boolean refresh = next.equals(views.get(current)) && current.getSize() == slots.size();
+        var inventory = refresh ? current : Bukkit.createInventory(null, slots.size(), "/" + root);
         for (int i = 0; i < slots.size(); i++) {
             var item = slots.get(i).getAsJsonObject();
-            if (!item.has("id")) continue;
-            inventory.setItem(i, stack(item));
+            inventory.setItem(i, item.has("id") ? stack(item) : null);
         }
-        views.put(inventory, new View(root, result.get("id").getAsInt(), p.getUniqueId()));
-        p.openInventory(inventory);
+        if (refresh) return;
+        views.remove(current);
+        views.put(inventory, next);
+        if (p.openInventory(inventory) == null) views.remove(inventory);
     }
 
     @EventHandler public void click(InventoryClickEvent e) {
@@ -151,9 +156,13 @@ final class LayerCommands implements Listener {
                 || index < 0 || index >= inv.getSize() || !e.isLeftClick()) return;
         String action = "click\t" + view.id() + "\t" + index + "\t" + (e.isShiftClick() ? "shift" : "normal");
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (!views.remove(inv, view)) return;
-            p.closeInventory();
-            display(p, view.root(), request(p, view.root(), action));
+            if (views.get(inv) != view || !p.isOnline()) return;
+            var reply = request(p, view.root(), action);
+            if (!reply.has("slots")) {
+                views.remove(inv);
+                p.closeInventory();
+            }
+            display(p, view.root(), reply);
         });
     }
 
