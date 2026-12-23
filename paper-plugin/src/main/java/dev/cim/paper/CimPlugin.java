@@ -72,6 +72,16 @@ public final class CimPlugin extends JavaPlugin implements Listener {
         log().info(LOG_PREFIX + "status: module=native (CRUSSTY), layer=mini NeoForge 1.21.1");
         getServer().getPluginManager().registerEvents(this, this);
         netWatch = new NetWatch(this);
+        // 43ca41b's refactor deleted the harness flow the deep-scan wiring rode
+        // in: setDeep lost its only caller, the block-update / section-blocks
+        // per-packet receipts went dark, and the integration's block-leg grep
+        // reds although the leg itself completes (the netty counter saw
+        // block_updates=4 and the leg-complete marker carries the iron_chain —
+        // the wire fact rode, only the deep lines were gone). The property
+        // keeps its documented default (NetWatch javadoc: cim.netwatch.deep=true)
+        // — the instrument is restored, the behavior never changed.
+        netWatch.setDeep(Boolean.parseBoolean(
+                System.getProperty("cim.netwatch.deep", "true")));
         bootPhase("netwatch");
         // Modded biomes as REAL server registry entries (definitions built by
         // the Rust module). Runs before the world loads, so chunks can carry
