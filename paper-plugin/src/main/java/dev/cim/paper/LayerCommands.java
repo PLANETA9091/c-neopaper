@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.*;
 import java.util.function.Function;
+import java.util.concurrent.CompletableFuture;
 import org.bukkit.*;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -17,6 +18,8 @@ import org.bukkit.scheduler.BukkitRunnable;
 final class LayerCommands implements Listener {
     private final CimPlugin plugin;
     private final Map<Inventory, View> views = new HashMap<>();
+    private final Set<UUID> pending = new HashSet<>();
+    private CompletableFuture<Void> queue = CompletableFuture.completedFuture(null);
     private record View(String root, int id, UUID owner) {}
 
     LayerCommands(CimPlugin plugin) {
@@ -30,6 +33,7 @@ final class LayerCommands implements Listener {
         }
         if (roots.isEmpty()) return;
         Bukkit.getPluginManager().registerEvents(this, plugin);
+        Bukkit.getPluginManager().registerEvents(new LayerPlacement(plugin, pending), plugin);
         new BukkitRunnable() {
             int retries = 0;
             @Override public void run() {
@@ -73,8 +77,12 @@ final class LayerCommands implements Listener {
                 }
                 String line = String.join(" ", args);
                 if (line.chars().anyMatch(Character::isISOControl)) return false;
+                if (pending.contains(p.getUniqueId())) {
+                    p.sendMessage("A mod request is still running.");
+                    return true;
+                }
                 p.closeInventory();
-                display(p, root, request(p, root, "execute\t" + line));
+                request(p, root, "execute\t" + line, null);
                 return true;
             }
             @Override public List<String> tabComplete(CommandSender sender, String label, String[] args) {
@@ -86,10 +94,47 @@ final class LayerCommands implements Listener {
         return true;
     }
 
-    private JsonObject request(Player p, String root, String action) {
-        return call(root + "\t" + p.getUniqueId() + "\t" + p.getName() + "\t"
+    // Queue closes behind any click already in flight and before the next command.
+    private void enqueue(Runnable action) {
+        queue = queue.handleAsync((ignored, failure) -> {
+            if (failure != null) plugin.getLogger().log(java.util.logging.Level.WARNING, "Mod task failed", failure);
+            action.run();
+            return null;
+        }, task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task));
+    }
+
+    // Snapshot Bukkit state on the main thread. The live protocol serializes access to
+    // the isolated session, and mapping a cold menu can take many seconds.
+    private void request(Player p, String root, String action, Inventory source) {
+        UUID id = p.getUniqueId();
+        if (!pending.add(id)) return;
+        String query = root + "\t" + p.getUniqueId() + "\t" + p.getName() + "\t"
                 + (p.getGameMode() == GameMode.CREATIVE ? "creative" : "survival")
-                + "\t" + (p.isOp() ? "op" : "player") + "\t" + action);
+                + "\t" + (p.isOp() ? "op" : "player") + "\t" + action;
+        var original = p.getOpenInventory().getTopInventory();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (pending.contains(id) && p.isOnline()) p.sendMessage("Loading /" + root + "…");
+        }, 20);
+        enqueue(() -> {
+            JsonObject response;
+            try {
+                response = call(query);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "Mod command failed", ex);
+                response = new JsonObject();
+            }
+            var reply = response;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                pending.remove(id);
+                if (!p.isOnline() || !original.equals(p.getOpenInventory().getTopInventory())
+                        || (source != null && !views.containsKey(source))) return;
+                if (source != null && !reply.has("slots")) {
+                    views.remove(source);
+                    p.closeInventory();
+                }
+                display(p, root, reply);
+            });
+        });
     }
 
     private ItemStack stack(JsonObject item) {
@@ -157,12 +202,7 @@ final class LayerCommands implements Listener {
         String action = "click\t" + view.id() + "\t" + index + "\t" + (e.isShiftClick() ? "shift" : "normal");
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (views.get(inv) != view || !p.isOnline()) return;
-            var reply = request(p, view.root(), action);
-            if (!reply.has("slots")) {
-                views.remove(inv);
-                p.closeInventory();
-            }
-            display(p, view.root(), reply);
+            request(p, view.root(), action, inv);
         });
     }
 
@@ -172,6 +212,10 @@ final class LayerCommands implements Listener {
 
     @EventHandler public void close(InventoryCloseEvent e) {
         var view = views.remove(e.getInventory());
-        if (view != null && e.getPlayer() instanceof Player p) request(p, view.root(), "close");
+        if (view == null) return;
+        String query = view.root() + "\t" + view.owner() + "\t" + e.getPlayer().getName()
+                + "\t" + (e.getPlayer().getGameMode() == GameMode.CREATIVE ? "creative" : "survival")
+                + "\tplayer\tclose";
+        enqueue(() -> call(query));
     }
 }

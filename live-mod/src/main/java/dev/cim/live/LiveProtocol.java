@@ -350,12 +350,12 @@ public final class LiveProtocol {
                         }
                     }
                     for (var seed : seeded.entrySet()) {
-                        level.setBlock(seed.getKey(), seed.getValue(), 3);
+                        if (!TICKING.containsKey(seed.getKey())) level.setBlock(seed.getKey(), seed.getValue(), 3);
                     }
-                    if (!seeded.containsKey(pos)) {
+                    if (!seeded.containsKey(pos) && !TICKING.containsKey(pos)) {
                         level.setBlock(pos, stand, 3);
                     }
-                    if (!seeded.containsKey(into)) {
+                    if (!seeded.containsKey(into) && !TICKING.containsKey(into)) {
                         level.setBlock(into, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
                     }
                     // Out of the way of what it places, facing the clicked face.
@@ -382,7 +382,7 @@ public final class LiveProtocol {
                     // A mod block clicked (its id is named): the block's kept block entity (clickbe, Paper's
                     // data) is loaded over the seeded one, as a chunk loads it, before its own code runs.
                     boolean modBlock = !head[7].equals("-");
-                    if (modBlock) {
+                    if (modBlock && !TICKING.containsKey(pos)) {
                         for (int li = 1; li < lines.length; li++) {
                             if (lines[li].startsWith("clickbe\t")) {
                                 loadKept(level, pos, lines[li].substring("clickbe\t".length()));
@@ -471,12 +471,16 @@ public final class LiveProtocol {
                     }
                     if (player.opened() == null) {
                         for (var write : writes.entrySet()) {
+                            // A click on a live block commits its own state. Placement into
+                            // an empty cell is provisional until Paper accepts the event.
+                            if (modBlock && write.getKey().equals(pos) && TICKING.containsKey(pos)
+                                    && level.getBlockState(pos).getBlock() == write.getValue().getBlock()) continue;
                             level.setBlock(write.getKey(), write.getValue(), 3);
                         }
-                        level.setBlock(into, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
-                        level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+                        if (!TICKING.containsKey(into)) level.setBlock(into, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+                        if (!TICKING.containsKey(pos)) level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
                         for (net.minecraft.core.BlockPos seededAt : seeded.keySet()) {
-                            level.setBlock(seededAt, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+                            if (!TICKING.containsKey(seededAt)) level.setBlock(seededAt, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
                         }
                         BLOCKS.remove(id);
                     }

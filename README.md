@@ -131,6 +131,24 @@ method accepting and returning a NeoForge ItemStack. The bridge supports
 text replies, standard chest grids and creative grants. Arbitrary custom
 payloads, client HUDs and complete inventory synchronization remain open.
 
+### Creative block bridge
+
+On the primary Paper world, a mapped block item placed in creative mode
+runs its NeoForge `useOn` with the nearby block states. Paper keeps the
+accepted position as a barrier and a persistent item display. The display
+stores the NeoForge state and block entity data across world saves.
+Loaded positions are registered with the layer for block entity ticks,
+scheduled ticks, random ticks and neighbor updates. An empty hand or
+non-block tool can invoke the placed block's NeoForge interaction.
+Opening a cold item grid runs its mapping off the Paper thread. The block
+bridge pauses while that session lock is busy.
+
+This is a partial world bridge. A barrier has full-cube collision and the
+display uses the inventory model. It does not reproduce animated machinery,
+arbitrary multi-block writes, survival drops, or custom machine screens.
+Only use this feature on a test world. Removing the plugin leaves the
+barriers and displays in the save.
+
 For a local 26.3 client, configure the external mod's HTTP listener on
 `127.0.0.1:25582` and set Paper's `resource-pack` to
 `http://127.0.0.1:25582/f2v-26_2.zip`. Wait for HTTP publication before
