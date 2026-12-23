@@ -485,7 +485,29 @@ public final class FmlHost {
             Class<?> commonLoader = Class.forName(
                     "cim.shadow.neoforge.net.neoforged.neoforge.internal.CommonModLoader");
             java.util.concurrent.Executor inline = Runnable::run;
-            for (String phase : new String[] {"load", "finish"}) {
+            Method loadDispatch = commonLoader.getDeclaredMethod("load",
+                    java.util.concurrent.Executor.class, java.util.concurrent.Executor.class);
+            loadDispatch.setAccessible(true);
+            loadDispatch.invoke(null, inline, inline);
+
+            // 7a) the block-state cache re-bake at the layer's reload-equivalent
+            // point. On a real server, ReloadableServerResources.updateRegistryTags
+            // → Blocks.rebuildCache() re-runs initCache() for every block state
+            // AFTER the datapack reload — and mods (the measured case: Dynamic
+            // Trees' soil primitive links, resolved at common setup) mutate the
+            // shape/light contracts their states serve BETWEEN the freeze-time
+            // bake and that reload. The layer has no datapack reload (no world),
+            // so the real re-bake must ride here: after every mod's common setup
+            // drained (dispatch("load") blocks on the parallel work), before
+            // finish. The SAME vanilla method, the SAME post-setup position the
+            // truth stack reaches by ServerStarted — never a hand-written cache.
+            Class<?> blocksCls = Class.forName(
+                    "cim.shadow.mc1211.net.minecraft.world.level.block.Blocks");
+            blocksCls.getMethod("rebuildCache").invoke(null);
+            System.out.println(LOG + " blocks cache rebuilt (post-setup, "
+                    + "the ReloadableServerResources.updateRegistryTags equivalent)");
+
+            for (String phase : new String[] {"finish"}) {
                 Method dispatch = commonLoader.getDeclaredMethod(phase,
                         java.util.concurrent.Executor.class, java.util.concurrent.Executor.class);
                 dispatch.setAccessible(true);

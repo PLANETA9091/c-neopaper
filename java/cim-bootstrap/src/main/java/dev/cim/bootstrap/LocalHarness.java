@@ -56,6 +56,10 @@ public final class LocalHarness {
         String mods = Bootstrap.loadMods(manifest);
         System.out.println("[c-imagine][local] loadMods -> " + mods);
 
+        if (args.length >= 5 && args[4].contains("probe-dt-soil")) {
+            probeDynamicTreesSoil();
+        }
+
         if (args.length >= 5 && args[4].contains("probe-log4j")) {
             ClassLoader sl = ShadowClassLoader.get();
             System.out.println("[c-imagine][probe] jarCount=" + ShadowClassLoader.jarCount()
@@ -92,6 +96,68 @@ public final class LocalHarness {
             } catch (Throwable t) {
                 System.out.println("[c-imagine][probe] logger probe failed: " + t);
             }
+        }
+    }
+
+    /**
+     * The dynamictrees rooty-soil dig probe (owner loop law: instrument first).
+     * Reads DT's own {@code SoilProperties.REGISTRY} through the shadow loader
+     * after the mod load ended and prints, per entry, the resolved
+     * {@code primitiveSoilBlock} registry id — the EXACT state the
+     * {@code SoilBlock} shape/light delegation rides. A count of 0 names the
+     * load stage (BLOCK RegisterEvent) as the broken link; entries with
+     * {@code minecraft:air} name the setup stage (FMLCommonSetupEvent →
+     * MANAGER.setup() → primitive_soil applier) as where it broke.
+     */
+    private static void probeDynamicTreesSoil() {
+        try {
+            ClassLoader sl = ShadowClassLoader.get();
+            Class<?> props = Class.forName(
+                    "com.dtteam.dynamictrees.block.soil.SoilProperties", true, sl);
+            Object registry = props.getField("REGISTRY").get(null);
+            Class<?> regCls = registry.getClass();
+            Object entries = null;
+            for (String m : new String[] {"getAll", "getEntries", "getImmutableEntries"}) {
+                try {
+                    entries = regCls.getMethod(m).invoke(registry);
+                    break;
+                } catch (ReflectiveOperationException ignored) {
+                    // try the next accessor
+                }
+            }
+            if (entries == null) {
+                System.out.println("[c-imagine][probe-dt-soil] no entries accessor found on "
+                        + regCls.getName());
+                return;
+            }
+            java.util.Collection<?> list = (java.util.Collection<?>) entries;
+            System.out.println("[c-imagine][probe-dt-soil] soil_properties entries=" + list.size());
+            Class<?> builtin = Class.forName(
+                    "cim.shadow.mc1211.net.minecraft.core.registries.BuiltInRegistries", true, sl);
+            Object blockReg = builtin.getField("BLOCK").get(null);
+            java.lang.reflect.Method getKey = blockReg.getClass()
+                    .getMethod("getKey", Object.class);
+            java.lang.reflect.Field primField = props.getDeclaredField("primitiveSoilBlock");
+            primField.setAccessible(true);
+            int air = 0;
+            int total = 0;
+            for (Object entry : list) {
+                total++;
+                Object prim = primField.get(entry);
+                String primId = prim == null ? "null"
+                        : String.valueOf(getKey.invoke(blockReg, prim));
+                Object nameObj = entry.getClass().getMethod("getRegistryName").invoke(entry);
+                if (primId.contains("minecraft:air") || prim == null) {
+                    air++;
+                    if (air <= 40) {
+                        System.out.println("[c-imagine][probe-dt-soil] AIR " + nameObj);
+                    }
+                }
+            }
+            System.out.println("[c-imagine][probe-dt-soil] total=" + total
+                    + " primitive=air/null " + air);
+        } catch (Throwable t) {
+            System.out.println("[c-imagine][probe-dt-soil] FAILED: " + t);
         }
     }
 
