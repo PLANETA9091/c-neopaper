@@ -290,9 +290,9 @@ public final class KernelBridge {
                 Method startNetLeg = pluginClass.getMethod("startNetLeg");
                 String state = String.valueOf(startNetLeg.invoke(plugin));
                 netLegArmed = "started".equals(state);
-                System.out.println(LOG + " f2v net leg: arm=" + state);
+                System.out.println(LOG + " bridge net leg: arm=" + state);
             } catch (Throwable t) {
-                System.out.println(LOG + " f2v net leg: arm FAILED " + t);
+                System.out.println(LOG + " bridge net leg: arm FAILED " + t);
             }
 
             boolean allOk = setOk && vanilla.equals(paperSees) && moddedSet

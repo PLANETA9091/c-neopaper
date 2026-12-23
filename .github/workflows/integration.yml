@@ -165,46 +165,6 @@ jobs:
           max-players=5
           PROPS
 
-      # M5.2: build the F2V 2.0 visual pack BEFORE boot — the vanilla client
-      # pack push rides the CONFIG phase (server.properties), so pack.zip +
-      # its sha1 must exist (and be final) before the JVM starts. The builder
-      # is a plain main() on the plugin jar (no server classes needed).
-      # Determinism contract: a second build must be byte-identical — the
-      # plugin's boot-time rebuild verifies the same sha1 at runtime.
-      - name: build F2V visual pack (pre-boot)
-        run: |
-          set -euo pipefail
-          # the standalone F2vPack main() needs the plugin's runtime deps on
-          # the classpath (gson for the model-graph JSON walk — the bare
-          # plugin jar alone dies with NoClassDefFoundError
-          # com/google/gson/JsonParser); the gallery seed builds the same way
-          (cd paper-plugin && mvn -q -B dependency:build-classpath \
-            -Dmdep.outputFile=target/selftest-cp.txt)
-          FCPL="$(cat paper-plugin/target/selftest-cp.txt)"
-          mkdir -p srv/c-imagine/f2v
-          cp scripts/f2v-tables/visual-items.tsv scripts/f2v-tables/visual-equipment.tsv scripts/f2v-tables/visual-blocks.tsv srv/c-imagine/f2v/
-          java -cp "paper-plugin/target/cim-paper-plugin.jar:$FCPL" dev.cim.f2v.F2vPack \
-            --build srv/mods srv/c-imagine/f2v
-          cat srv/c-imagine/f2v/build-report.txt
-          SHA1=$(cat srv/c-imagine/f2v/pack.sha1)
-          # second build in a scratch dir must produce the identical sha1
-          # (the scratch dir gets BOTH manifests — the equipment manifest is
-          # read from the outDir by default, measured 94e1e28)
-          mkdir -p /tmp/f2v-again
-          cp srv/c-imagine/f2v/visual-items.tsv srv/c-imagine/f2v/visual-equipment.tsv srv/c-imagine/f2v/visual-blocks.tsv /tmp/f2v-again/
-          java -cp "paper-plugin/target/cim-paper-plugin.jar:$FCPL" dev.cim.f2v.F2vPack \
-            --build srv/mods /tmp/f2v-again --manifest srv/c-imagine/f2v/visual-items.tsv
-          diff /tmp/f2v-again/pack.sha1 srv/c-imagine/f2v/pack.sha1 \
-            || { echo "F2V pack is NOT byte-deterministic"; exit 1; }
-          # the vanilla config-phase pack push (measured 26.3: resource_pack_push
-          # = config id 9) carries the URL + sha1 the client enforces on download
-          cat >> srv/server.properties <<PROPS
-          resource-pack=http://127.0.0.1:25580/cim-f2v-pack.zip
-          resource-pack-sha1=$SHA1
-          PROPS
-          cat srv/server.properties
-          unzip -l srv/c-imagine/f2v/pack.zip
-
       # --- run --------------------------------------------------------------
       # M4 wire contract runs INSIDE the boot window: the protocol bot waits
       # for the Done marker, joins as "cimbot", the plugin's async net leg
@@ -223,10 +183,8 @@ jobs:
               grep -q "Done (" srv/boot.log 2>/dev/null && break
               sleep 2
             done
-            export CIMBOT_PACK_VERIFIER=scripts/verify-f2v-download.py
             ./target/release/cimbot --host 127.0.0.1 --port 25565 --name cimbot \
               --timeout 150 --no-expect-block \
-              --expect-extra-entity minecraft:item_display \
               --report cimbot-report.json > cimbot.log 2>&1
             echo $? > cimbot-exit
           ) &
@@ -277,9 +235,7 @@ jobs:
           checks = {c['name']: c['passed'] for c in r.get('checks', [])}
           for name in ('entity leg: add_entity', 'entity leg: set_entity_data',
                        'entity leg: remove_entities', 'post_effects apply',
-                       'post_effects clear', 'resource pack accepted (F2V)',
-                       'hud leg: show_dialog observed',
-                       'hud leg: custom_click answered'):
+                       'post_effects clear'):
               assert checks.get(name) is True, \
                   f"bot check not passed: {name} (checks={checks})"
           print(f"cimbot wire contract: all {len(checks)} checks passed, "
@@ -288,27 +244,14 @@ jobs:
               print(f"  observed: {o['kind']} {o['detail']}")
           PY
           # server-side net-leg markers (the driver side of the contract)
-          grep -q "f2v net: bot joined name=cimbot" srv/boot.log \
+          grep -q "bridge net: bot joined name=cimbot" srv/boot.log \
             || fail "server net leg never saw the bot join"
-          grep -q "f2v net: leg complete boat=" srv/boot.log \
+          grep -q "bridge net: leg complete boat=" srv/boot.log \
             || fail "server net leg did not complete"
           grep -q "net watch attached: cimbot" srv/boot.log \
             || fail "netty net-watch was not attached to the bot channel"
           pc=$(grep -c "net watch: post_effects -> cimbot" srv/boot.log || true)
-          [ "${pc:-0}" -ge 3 ] || fail "postfx apply+modded-chain+clear not all seen server-side (count=$pc)"
-          grep -q "f2v net: postfx modded chain c-imagine:cimsepia requested -> sent" srv/boot.log \
-            || fail "modded postfx chain never requested over the wire"
-          grep -q "c-imagine:cimsepia" srv/boot.log \
-            || fail "modded chain id never reached the wire descriptions"
-          # HUD channel (parity matrix "hud", dialog-hud-26-3.md): the plugin
-          # showed a server-authored dialog (inlined Dialog.create), the bot
-          # observed show_dialog on the wire and answered with the serverbound
-          # custom_click, and Paper surfaced it as PlayerCustomClickEvent —
-          # the full response round-trip on one line each.
-          grep -q "\[cim-hud\] dialog shown to cimbot" srv/boot.log \
-            || fail "HUD dialog was never shown (Dialog.create/showDialog failed)"
-          grep -q "\[cim-hud\] custom click received" srv/boot.log \
-            || fail "HUD custom_click never surfaced as PlayerCustomClickEvent"
+          [ "${pc:-0}" -ge 2 ] || fail "postfx apply+clear not all seen server-side (count=$pc)"
           # block leg — server-side proof (Paper 26.3 does not emit clientbound
           # single block updates to late-joining bots; measured. The wire-level
           # fact is the netty outbound object: pos + translated state).
@@ -319,98 +262,6 @@ jobs:
             || fail "translated iron_chain state never reached the wire"
           echo "M4 wire contract: bot legs + server net leg + netty watch verified"
 
-      - name: assert F2V visual pipeline (M5.2)
-        run: |
-          fail() { echo "ASSERTION FAILED: $1"; exit 1; }
-          # pack lifecycle server-side: built + integrity + loopback serving
-          grep -q "f2v pack: built (" srv/boot.log \
-            || fail "plugin did not build the F2V pack"
-          grep -q "integrity=ok (matches pre-boot build)" srv/boot.log \
-            || fail "boot-time rebuild sha1 does not match the pre-boot pack (determinism broken)"
-          grep -q "f2v pack: serving http://127.0.0.1:25580/cim-f2v-pack.zip" srv/boot.log \
-            || fail "pack HTTP server not serving on the properties URL"
-          # modded enchantments (crates/cim-enchant): the cimtest fixture enchantment is
-          # a real Paper registry entry (2 tags: non_treasure + its nested in_enchanting_table),
-          # and the pack carries its lang name for the stock client
-          grep -q "enchant defs: 1 -> " srv/boot.log \
-            || fail "module did not write the enchantment definitions"
-          grep -q "enchant registry: 1 modded enchantment(s) registered (2 tag(s) bound)" srv/boot.log \
-            || fail "cimtest enchantment not registered in the server enchantment registry"
-          unzip -p srv/c-imagine/f2v/pack.zip assets/c-imagine/lang/en_us.json \
-            | grep -q '"enchantment.cimtest.test_enchant": "Test Enchant"' \
-            || fail "pack lang lacks the modded enchantment name"
-          # modded damage types (crates/cim-damage): the cimtest fixture damage type is a
-          # real Paper registry entry, and the pack carries its death message lang
-          grep -q "damage defs: 1 -> " srv/boot.log \
-            || fail "module did not write the damage type definitions"
-          grep -q "damage registry: 1 modded damage type(s) registered" srv/boot.log \
-            || fail "cimtest damage type not registered in the server damage type registry"
-          unzip -p srv/c-imagine/f2v/pack.zip assets/c-imagine/lang/en_us.json \
-            | grep -q '"death.attack.cimtest.test_damage"' \
-            || fail "pack lang lacks the modded death message"
-          # client-side state machine: the WIRE accept is proven bot-side
-          # ("resource pack accepted (F2V)" check, asserted in the python
-          # block above). MEASURED on 3cab5d8: the config-phase (properties)
-          # pack does NOT fire PlayerResourcePackStatusEvent server-side —
-          # paper-api 26.3 has exactly one pack status event and Paper fires
-          # it for play-phase pushes only. The status log lines stay as
-          # diagnostics; apply-side proof rides the M5 xvfb real client.
-          # the visual item leg: host item + custom_model_data component
-          grep -q "f2v item: gave cimtest:test_block as minecraft:paper cmd=1000.0 (inventory verified)" \
-            srv/boot.log || fail "visual item give/verify leg missing"
-          # v2 SELECT row: CMD STRINGS ride the same vanilla codec
-          # (brick host + when:wand select def — the second ItemsAdder/
-          # Oraxen dispatch family from the parity matrix)
-          grep -q "f2v item: gave cimtest:test_wand as minecraft:brick strings=\[wand\] (inventory verified)" \
-            srv/boot.log || fail "visual wand give/verify leg missing"
-          grep -Eq "net watch: container (content|slot) -> cimbot .*strings=\[wand\]" srv/boot.log \
-            || fail "custom_model_data strings never rode the wire to the client"
-          # M6 pull-forward: the equippable helmet (asset_id -> the pack's
-          # equipment asset mapped from the legacy 1.21.1 armor textures)
-          grep -q "f2v armor: equipped cimtest:test_armor on cimbot (verified)" \
-            srv/boot.log || fail "equippable armor leg missing (server-side)"
-          grep -q "assets/cimtest/equipment/test_armor.json" srv/boot.log \
-            || true # equipment asset rides the pack (asserted on the zip below)
-          unzip -p srv/c-imagine/f2v/pack.zip assets/cimtest/equipment/test_armor.json \
-            | grep -q '"humanoid"' \
-            || fail "equipment asset missing from the pack"
-          # wire-level: the CMD component must ride the vanilla container
-          # codec to the client (netty outbound object proof, same policy as
-          # the block leg — Paper-side object, not a bot parse)
-          # MEASURED 1a1a5ce: addItem syncs via the SLOT packet (content
-          # packets appear on window resync) — watch both classes
-          grep -Eq "net watch: container (content|slot) -> cimbot .*cmd=" srv/boot.log \
-            || fail "custom_model_data never rode the wire to the client"
-          # M5.4 display leg: the item_display rig carrying the CMD stack —
-          # the parity matrix "entities" channel (v1: display/Rig ItemDisplay
-          # per part) — spawn + wire observation, both sides asserted
-          grep -q "f2v net: display spawned uuid=" srv/boot.log \
-            || fail "display entity spawn leg missing"
-          grep -q "add_entity(extra)" cimbot-report.json \
-            || fail "bot never observed the item_display rig on the wire"
-          # pack content sanity: the override def + modded model rode the zip
-          unzip -p srv/c-imagine/f2v/pack.zip assets/minecraft/items/paper.json \
-            | grep -q "minecraft:custom_model_data" \
-            || fail "paper.json override missing from the pack"
-          unzip -p srv/c-imagine/f2v/pack.zip assets/cimtest/models/item/test_block.json \
-            | grep -q "cimtest:block/test_block" \
-            || fail "modded item model missing from the pack"
-          # BLOCK channel (parity matrix "blocks", block-channel-26-3.md):
-          # the note_block carrier state rides a BlockDisplay ENTITY (owner
-          # directive 2026-10-30: the real-block stand-in is deprecated — no
-          # world block, no collision, brightness pinned 15/15), placed for
-          # the bot, plus the merged blockstates override in the pack
-          grep -q "f2v block: placed cimtest:test_block as block_display\[note_block instrument=creeper,note=13\] for cimbot (verified @" \
-            srv/boot.log || fail "note_block carrier place leg missing"
-          unzip -p srv/c-imagine/f2v/pack.zip assets/minecraft/blockstates/note_block.json \
-            | grep -q '"instrument=creeper,note=13"' \
-            || fail "note_block blockstate override missing from the pack"
-          unzip -p srv/c-imagine/f2v/pack.zip assets/cimtest/models/block/test_block.json \
-            | grep -q "cimtest:block/test_block" \
-            || fail "modded block model missing from the pack"
-          echo "F2V visual pipeline: pack built + deterministic + served + accepted + loaded + visual item verified"
-
-      # --- assertions --------------------------------------------------------
       - name: assert boot markers
         run: |
           fail() { echo "ASSERTION FAILED: $1"; exit 1; }

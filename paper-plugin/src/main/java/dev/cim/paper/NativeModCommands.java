@@ -1,6 +1,5 @@
 package dev.cim.paper;
 
-import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -10,8 +9,6 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
-import dev.cim.f2v.F2vPack;
-import dev.cim.f2v.ItemText;
 import dev.cim.paper.CimPlugin;
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -24,33 +21,24 @@ import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Server;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
-import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.event.server.ServerLoadEvent;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.inventory.meta.ItemMeta;
 
 final class NativeModCommands
 implements Listener {
     private static final String ID = "[a-z0-9_.-]+:[a-z0-9_./-]+";
-    private static final Pattern GIVE = Pattern.compile("((?:minecraft:)?give +.+? +)([a-z0-9_.-]+:[a-z0-9_./-]+)( +[0-9]+)?");
-    private static final Pattern SUMMON = Pattern.compile("(?:minecraft:)?summon +([a-z0-9_.-]+:[a-z0-9_./-]+)(?= |$)");
     private static final Pattern LOCATE_BIOME = Pattern.compile("(?:minecraft:)?locate +biome +(" + ID + ") *");
     /** Senders with a modded locate still running: one at a time per sender (main thread only). */
     private final java.util.Set<String> locating = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final CimPlugin plugin;
-    private final ItemText itemText;
     private final List<String> biomes;
     private final List<String> structures;
 
@@ -59,7 +47,6 @@ implements Listener {
         TreeSet<String> biomeIds = new TreeSet<>();
         TreeSet<String> structureIds = new TreeSet<>();
         Path mods = Path.of("mods", new String[0]);
-        this.itemText = new ItemText(mods, plugin.getLogger());
         if (Files.isDirectory(mods, new LinkOption[0])) {
             try (Stream<Path> files = Files.list(mods);){
                 for (Path jar : files.filter(p -> p.toString().endsWith(".jar")).toList()) {
@@ -105,8 +92,6 @@ implements Listener {
             CommandDispatcher dispatcher = (CommandDispatcher)commands.getClass().getMethod("getDispatcher", new Class[0]).invoke(commands, new Object[0]);
             Field suggestions = ArgumentCommandNode.class.getDeclaredField("customSuggestions");
             suggestions.setAccessible(true);
-            NativeModCommands.install(dispatcher.getRoot(), suggestions, this.plugin.commandItems().keySet(), new String[]{"give", "targets", "item"});
-            NativeModCommands.install(dispatcher.getRoot(), suggestions, this.plugin.commandItems().keySet(), new String[]{"summon", "entity"});
             // The vanilla biome argument already suggests the live Paper registry.
             NativeModCommands.install(dispatcher.getRoot(), suggestions, this.structures, new String[]{"locate", "structure", "structure"});
             this.plugin.getServer().getOnlinePlayers().forEach(player -> player.updateCommands());
@@ -149,15 +134,6 @@ implements Listener {
             event.setCancelled(true);
             return;
         }
-        String rewritten = this.rewriteGive(raw);
-        if (!rewritten.equals(raw)) {
-            event.setMessage("/" + rewritten);
-        } else {
-            Matcher match = SUMMON.matcher(raw);
-            if (match.find() && this.plugin.commandItems().containsKey(match.group(1))) {
-                event.setMessage("/" + this.rewriteSummon(raw, match));
-            }
-        }
     }
 
     @EventHandler(priority=EventPriority.HIGHEST, ignoreCancelled=true)
@@ -166,9 +142,6 @@ implements Listener {
             event.setCancelled(true);
             return;
         }
-        String raw = this.rewriteGive(event.getCommand());
-        Matcher match = SUMMON.matcher(raw);
-        event.setCommand(match.find() && this.plugin.commandItems().containsKey(match.group(1)) ? this.rewriteSummon(raw, match) : raw);
     }
 
     /**
@@ -237,59 +210,6 @@ implements Listener {
         }
         return Component.text("Could not find " + id + " within 6400 blocks",
                 net.kyori.adventure.text.format.NamedTextColor.RED);
-    }
-
-    private String rewriteGive(String command) {
-        Matcher match = GIVE.matcher(command);
-        if (!match.matches()) {
-            return command;
-        }
-        String id = match.group(2);
-        String host = this.plugin.commandItems().get(id);
-        if (host == null) {
-            return command;
-        }
-        List<String> lore = this.itemText.lore(id);
-        String tooltip = lore.isEmpty() ? "" : ",minecraft:lore=" + lore.stream().map(NativeModCommands::textTag).collect(Collectors.joining(",", "[", "]"));
-        return match.group(1) + host + "[minecraft:item_model=\"" + F2vPack.allocatedItemModel(id) + "\",minecraft:item_name=" + NativeModCommands.textTag(this.itemText.name(id)) + tooltip + "]" + (match.group(3) == null ? "" : match.group(3));
-    }
-
-    private static String textTag(String text) {
-        return "{text:" + String.valueOf(new JsonPrimitive(text)) + ",italic:false}";
-    }
-
-    @EventHandler
-    public void onJoin(PlayerJoinEvent event) {
-        PlayerInventory inventory = event.getPlayer().getInventory();
-        for (int slot = 0; slot < inventory.getSize(); ++slot) {
-            String id;
-            ItemStack stack = inventory.getItem(slot);
-            if (stack == null || !stack.hasItemMeta()) continue;
-            ItemMeta meta = stack.getItemMeta();
-            String string = id = meta.hasItemModel() ? F2vPack.moddedIdOfItemModel(meta.getItemModel().toString()) : null;
-            if (id == null || !this.plugin.commandItems().containsKey(id)) continue;
-            if (!meta.hasItemName()) {
-                meta.itemName((Component)Component.text((String)this.itemText.name(id)));
-            }
-            List<String> lore = this.itemText.lore(id);
-            if (!meta.hasLore() && !lore.isEmpty()) {
-                meta.lore(lore.stream().<Component>map(line -> Component.text((String)line).decoration(TextDecoration.ITALIC, false)).toList());
-            }
-            stack.setItemMeta(meta);
-            inventory.setItem(slot, stack);
-        }
-    }
-
-    private String rewriteSummon(String command, Matcher match) {
-        String id = match.group(1);
-        String tail = command.substring(match.end()).strip();
-        if (tail.isEmpty()) {
-            tail = "~ ~ ~";
-        } else if (!tail.matches("\\S+ +\\S+ +\\S+")) {
-            return command;
-        }
-        String root = command.startsWith("minecraft:") ? "minecraft:summon" : "summon";
-        return root + " minecraft:item_display " + tail + " {item:{id:\"" + this.plugin.commandItems().get(id) + "\",count:1,components:{\"minecraft:item_model\":\"" + F2vPack.allocatedItemModel(id) + "\"}}}";
     }
 
     private record ModSuggestions<S>(SuggestionProvider<S> vanilla, Collection<String> ids) implements SuggestionProvider<S>

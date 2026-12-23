@@ -57,6 +57,7 @@ public final class LiveProtocol {
         try {
             String[] lines = request.split("\n");
             String[] head = lines[0].split("\t");
+            if (head[0].equals("mod-command")) return ModCommands.run(head);
             if (head[0].equals("tick")) {
                 return tick(head, lines);
             }

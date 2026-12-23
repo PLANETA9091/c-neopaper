@@ -4,10 +4,7 @@ name: ci
 # sparing use. Fast guard runs on push to main ONLY when code changes
 # (paths below); docs-only pushes burn nothing. Manual dispatch for anything else.
 #
-# c-neopaper = the mod-launching engine. The F2V visual-parity selftests
-# (menu/gallery/pjoin/overlay/sign/funnel probes) live in the c-imagine lab's
-# ci.yml; this file guards the engine: Rust workspace, bootstrap, plugin jar
-# (pack + hud/keys/worldgen selftests ride the plugin), cimtest mod.
+# Engine checks cover Rust, bootstrap, the Paper plugin and real NeoForge builds.
 on:
   push:
     branches: [main]
@@ -113,39 +110,15 @@ jobs:
       - name: build
         working-directory: paper-plugin
         run: mvn -B -ntp -Dpaper.version="${{ steps.paper.outputs.version }}" package
+      - name: Paper bridge selftests
+        working-directory: paper-plugin
+        run: |
+          mvn -B -ntp -q -Dpaper.version="${{ steps.paper.outputs.version }}" dependency:build-classpath -Dmdep.outputFile=target/testcp
+          cp="target/cim-paper-plugin.jar:$(cat target/testcp)"
+          java -cp "$cp" dev.cim.paper.LightPoke
+          java -cp "$cp" dev.cim.worldgen.ModWorldgen --selftest
       - name: plugin startup artifact contract
         run: python3 scripts/verify-plugin-jar.py paper-plugin/target/cim-paper-plugin.jar
-      - name: f2v pack builder selftest (M5.2)
-        working-directory: paper-plugin
-        # gson is needed outside the server (F2vPack parses model JSON; on a
-        # live Paper the server supplies it — measured contract of
-        # scripts/build-paper-plugin-offline.sh). dependency:build-classpath
-        # rebuilds the exact classpath the compiler saw (paper-api's
-        # transitive provided deps).
-        run: |
-          mvn -B -ntp -q dependency:build-classpath -Dmdep.outputFile=target/selftest-cp.txt
-          # Analysis must resolve from the packaged plugin, just as on Paper.
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          cp = Path('target/selftest-cp.txt')
-          cp.write_text(os.pathsep.join(p for p in cp.read_text().strip().split(os.pathsep)
-                                       if not Path(p).name.startswith('asm-analysis-')))
-          PY
-          java -cp "target/cim-paper-plugin.jar:$(cat target/selftest-cp.txt)" dev.cim.f2v.F2vPack --selftest
-          java -cp "target/cim-paper-plugin.jar:$(cat target/selftest-cp.txt)" dev.cim.f2v.PackOffer --selftest
-          java -cp "target/cim-paper-plugin.jar:$(cat target/selftest-cp.txt)" dev.cim.f2v.BlockLooks --selftest
-      - name: hud, keyboard and menu selftests
-        working-directory: paper-plugin
-        run: |
-          java -cp "target/cim-paper-plugin.jar:$(cat target/selftest-cp.txt)" dev.cim.paper.LightPoke
-          for t in CarrierGuard KeyCensus KeyboardState KeyboardLayout CameraLock BreakSpeed HudPack ScreenPack ScreenHud; do
-            java -cp "target/cim-paper-plugin.jar:$(cat target/selftest-cp.txt)" "dev.cim.hud.$t" --selftest
-          done
-          java -cp "target/cim-paper-plugin.jar:$(cat target/selftest-cp.txt)" dev.cim.keys.CombatRollRules --selftest
-          # 15-e2: the worldgen census text joins the CI selftests (the gap law's
-          # own contract — the second-chance ledger line included)
-          java -cp "target/cim-paper-plugin.jar:$(cat target/selftest-cp.txt)" dev.cim.worldgen.ModWorldgen --selftest
       - uses: actions/upload-artifact@v4
         with:
           name: cim-paper-plugin

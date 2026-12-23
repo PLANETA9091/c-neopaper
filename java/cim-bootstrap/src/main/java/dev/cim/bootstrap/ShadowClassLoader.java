@@ -559,6 +559,47 @@ public final class ShadowClassLoader extends ClassLoader {
         return map;
     }
 
+    /** The installed server resource archive, before the mod class path. */
+    public Path minecraftResources() {
+        for (int i = 0; i < Math.min(modJarStart, jars.size()); i++) {
+            JarFile jar = jars.get(i);
+            if (jar.getJarEntry("version.json") != null && jar.getJarEntry("data/minecraft/dimension_type/overworld.json") != null) {
+                return Path.of(jar.getName());
+            }
+        }
+        return null;
+    }
+
+    private volatile Map<String, Path> moduleJars = Map.of();
+
+    public void bindModuleJars(Map<String, String> paths) {
+        Map<String, Path> result = new java.util.HashMap<>();
+        paths.forEach((id, path) -> {
+            if (path != null && !path.isBlank()) result.put(id, Path.of(path).toAbsolutePath().normalize());
+        });
+        moduleJars = Map.copyOf(result);
+    }
+
+    /** Class.getResource on a named module must resolve within its own archive. */
+    @Override
+    protected URL findResource(String module, String name) throws IOException {
+        if (module == null) return findResource(name);
+        Path owner = moduleJars.get(module);
+        if (owner == null) return null;
+        for (JarFile jar : jars) {
+            if (!owner.equals(Path.of(jar.getName()).toAbsolutePath().normalize())) continue;
+            JarEntry entry = jar.getJarEntry(name);
+            if (entry == null) return null;
+            try {
+                String path = new java.net.URI(null, null, "/" + entry.getRealName(), null).toASCIIString();
+                return java.net.URI.create("jar:" + owner.toUri().toASCIIString() + "!" + path).toURL();
+            } catch (java.net.URISyntaxException e) {
+                throw new IOException("Invalid module resource path", e);
+            }
+        }
+        return null;
+    }
+
     @Override
     protected URL findResource(String name) {
         try {

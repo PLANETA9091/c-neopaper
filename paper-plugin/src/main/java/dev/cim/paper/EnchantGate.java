@@ -2,7 +2,6 @@ package dev.cim.paper;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.cim.f2v.F2vPack;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,7 +22,7 @@ import org.bukkit.inventory.meta.ItemMeta;
  * <p>A mod enchantment whose supported items name mod items is registered on the
  * carrier host item (see {@code cim-enchant}: {@code supported_items} = the host),
  * so every stack of that host satisfies {@code canEnchant}. This listener refuses
- * the enchantment on any stack whose modded id (its allocated {@code item_model})
+ * the enchantment on any stack whose modded id (its persistent mod id)
  * is not in the mod's gate list: a vanilla stack of the same host is never offered
  * it at the enchanting table, and the anvil never produces it on one.
  *
@@ -56,7 +55,7 @@ public final class EnchantGate implements Listener {
             return null;
         }
         ItemMeta meta = stack.getItemMeta();
-        return meta.hasItemModel() ? F2vPack.moddedIdOfItemModel(meta.getItemModel().toString()) : null;
+        return meta.getPersistentDataContainer().get(new org.bukkit.NamespacedKey("c-imagine", "mod_id"), org.bukkit.persistence.PersistentDataType.STRING);
     }
 
     private static boolean allowedOn(String enchantId, ItemStack stack) {

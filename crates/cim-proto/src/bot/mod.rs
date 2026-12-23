@@ -15,7 +15,6 @@
 //! 4. frame-skip everything unknown — a bot that kicks on ANY packet fails.
 
 use crate::frame::PacketFrame;
-use crate::varint::write_varint;
 use crate::ProtoError;
 
 mod conn;
@@ -31,9 +30,6 @@ use packets as pk;
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::time::{Duration, Instant};
-
-/// The HUD dialog custom-click id the plugin registers (CimPlugin.HUD_CLICK_ID).
-const HUD_CLICK_ID: &str = "c-imagine:hud_dialog_click";
 
 /// One observed protocol event (for the JSON report).
 #[derive(Debug, Clone, serde::Serialize)]
@@ -128,12 +124,8 @@ struct BotState {
     block_update_seen: bool,
     block_state_seen: String,
     boat_removed: bool,
-    /// config-phase resource pack push answered with accepted+loaded (F2V).
+    /// config-phase resource pack push answered with accepted+loaded.
     pack_accepted: bool,
-    /// HUD leg (parity matrix "hud"): show_dialog observed -> custom_click
-    /// answered (the dialog response round-trip).
-    show_dialog_seen: bool,
-    custom_click_sent: bool,
     /// every dynamic registry key streamed in the config phase (live census).
     registry_names: Vec<String>,
     unknown_ids: std::collections::HashMap<i32, u64>,
@@ -235,8 +227,6 @@ pub fn run(
         block_state_seen: String::new(),
         boat_removed: false,
         pack_accepted: false,
-        show_dialog_seen: false,
-        custom_click_sent: false,
         registry_names: Vec::new(),
         unknown_ids: std::collections::HashMap::new(),
         exp,
@@ -407,28 +397,14 @@ fn handle_configuration(
             send(conn, wire::CS_PONG, pk::en_pong(id))
         }
         wire::CC_RESOURCE_PACK_PUSH => {
-            // The integration job checks the exact URL and digest sent on the wire.
             let mut c = crate::ReadCursor::new(&frame.payload);
             let id = c.read_uuid().map_err(|e| e.to_string())?;
-            eprintln!("[cimbot] config: resource pack push -> accepted (F2V visual pack)");
+            eprintln!("[cimbot] config: resource pack push -> accepted");
             send(
                 conn,
                 wire::CS_RESOURCE_PACK,
                 pk::en_resource_pack_action(id, wire::RESOURCE_PACK_ACCEPTED),
             )?;
-            if let Some(script) = std::env::var_os("CIMBOT_PACK_VERIFIER") {
-                let url = c.read_string(32767).map_err(|e| e.to_string())?;
-                let digest = c.read_string(40).map_err(|e| e.to_string())?;
-                let status = std::process::Command::new("python3")
-                    .arg(script)
-                    .arg(url)
-                    .arg(digest)
-                    .status()
-                    .map_err(|e| format!("pack verifier: {e}"))?;
-                if !status.success() {
-                    return Err(format!("resource pack verification failed: {status}"));
-                }
-            }
             send(
                 conn,
                 wire::CS_RESOURCE_PACK,
@@ -436,7 +412,7 @@ fn handle_configuration(
             )?;
             st.pack_accepted = true;
             st.check(
-                "resource pack accepted (F2V)",
+                "resource pack accepted",
                 st.pack_accepted,
                 "config-phase push -> accepted+successfully_loaded".into(),
             );
@@ -626,36 +602,7 @@ fn handle_play(st: &mut BotState, conn: &mut Conn, frame: PacketFrame) -> Result
             st.post_fx_seen.push(list);
             Ok(())
         }
-        wire::PC_SHOW_DIALOG => {
-            // The HUD channel (parity matrix "hud", dialog-hud-26-3.md): the
-            // plugin showed a server-authored dialog. Payload = Holder<Dialog>
-            // (inline full-object wire form) — observed, not fully parsed.
-            eprintln!(
-                "[cimbot] SHOW_DIALOG id={} payload={}B (hud leg observed)",
-                frame.id,
-                frame.payload.len()
-            );
-            st.observe(
-                "show_dialog",
-                format!("payload_bytes={}", frame.payload.len()),
-            );
-            st.show_dialog_seen = true;
-            // Answer with the serverbound custom_click (the vanilla dialog
-            // button click): id + optional NBT payload. The NBT is ABSENT —
-            // writeNbt(null) = EndTag = single 0x00 byte; the packet wrapper
-            // adds the varint length prefix (1).
-            let mut pl = Vec::new();
-            write_varint(&mut pl, HUD_CLICK_ID.len() as i32);
-            pl.extend_from_slice(HUD_CLICK_ID.as_bytes());
-            write_varint(&mut pl, 1);
-            pl.push(0u8); // EndTag
-            send(conn, wire::PS_CUSTOM_CLICK_ACTION, pl)
-                .map_err(|e| format!("custom_click send: {e}"))?;
-            eprintln!("[cimbot] CUSTOM_CLICK sent id={HUD_CLICK_ID} (dialog response leg)");
-            st.observe("custom_click_sent", format!("id={HUD_CLICK_ID}"));
-            st.custom_click_sent = true;
-            Ok(())
-        }
+        wire::PC_SHOW_DIALOG => Ok(()),
         wire::PC_CLEAR_DIALOG => {
             eprintln!("[cimbot] CLEAR_DIALOG (hud leg observed)");
             st.observe("clear_dialog", "".into());
@@ -803,19 +750,6 @@ fn finish(
             "post_effects clear",
             fx_clear,
             format!("{:?}", st.post_fx_seen),
-        );
-        // HUD leg (parity matrix "hud"): the plugin showed the dialog and the
-        // bot answered with the serverbound custom_click. The SERVER-side
-        // proof (PaperPlayerCustomClickEvent) is the integration assert.
-        st.check(
-            "hud leg: show_dialog observed",
-            st.show_dialog_seen,
-            "".into(),
-        );
-        st.check(
-            "hud leg: custom_click answered",
-            st.custom_click_sent,
-            "".into(),
         );
         st.check(
             "block_update leg",

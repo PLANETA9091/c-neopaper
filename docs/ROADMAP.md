@@ -1,4 +1,6 @@
-# c-imagine roadmap
+# Historical c-imagine roadmap
+
+This snapshot predates the engine split. Embedded pack, HUD and gallery milestones do not describe the current c-neopaper distribution.
 
 Each milestone has acceptance criteria enforced by CI. The loop is strict:
 **analyze → implement → test (CI matrix) → analyze → fix**; nothing advances while

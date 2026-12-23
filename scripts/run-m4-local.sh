@@ -39,7 +39,7 @@ for i in $(seq 1 120); do
   sleep 1
 done
 echo "smoke ALL OK: $SMOKE"
-grep "f2v net leg: arm=" boot.log | tail -1
+grep "bridge net leg: arm=" boot.log | tail -1
 
 echo "=== running cimbot (full contract) ==="
 "$BOT" --host 127.0.0.1 --port 25565 --name cimbot --timeout 110 \
@@ -50,8 +50,8 @@ grep -E "cimbot\]" "$BOT_LOG" | grep -v dump | tail -25
 
 sleep 8
 
-echo "=== f2v net markers in boot.log ==="
-grep -E "f2v net" boot.log | tail -12
+echo "=== bridge net markers in boot.log ==="
+grep -E "bridge net" boot.log | tail -12
 
 echo "=== bot report ==="
 python3 - <<'PY'

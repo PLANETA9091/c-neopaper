@@ -31,7 +31,7 @@ import java.util.logging.Logger;
  * bound by hand. Entries whose id the registry already has (vanilla) are skipped.
  * The client learns the entries through the normal configuration-phase registry
  * sync; their death messages come from the pack lang
- * ({@code death.attack.<message_id>}, see {@code F2vPack}).
+ * ({@code death.attack.<message_id>}).
  */
 public final class DamageTypeRegistry {
 

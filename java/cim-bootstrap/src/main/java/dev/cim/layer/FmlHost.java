@@ -214,6 +214,21 @@ public final class FmlHost {
                 }
             }
 
+            // NeoForge exposes Minecraft itself as a platform dependency. Resolve
+            // it from the installed layer and let FML build its own metadata.
+            Path vanilla = ShadowClassLoader.get().minecraftResources();
+            if (vanilla != null && !jarsContainMinecraft(modInfos)) {
+                ModSpec platform = new ModSpec("minecraft", vanilla.toString(), "",
+                        List.of(), Set.of(), List.of(), List.of());
+                Object file = buildModFile(platform, true);
+                file.getClass().getMethod("setScanResult", Class.forName(SCAN_DATA), Throwable.class)
+                        .invoke(file, buildScanData(platform), null);
+                Object info = ((List<?>) call(call(file, "getModFileInfo"), "getMods")).get(0);
+                modFiles.add(0, file);
+                modInfos.add(0, info);
+                System.out.println(LOG + " Minecraft platform version " + call(info, "getVersion"));
+            }
+
             // 4) real ModList + LoadingModList
             Class<?> modListCls = Class.forName(MOD_LIST);
             Method of = modListCls.getDeclaredMethod("of", List.class, List.class);
@@ -666,6 +681,7 @@ public final class FmlHost {
             }
         }
         ClassLoader shadow = shadowLoader();
+        if (shadow instanceof dev.cim.bootstrap.ShadowClassLoader loader) loader.bindModuleJars(jarsBy);
         Object layer = ShadowModuleRef.defineLayer(names, packagesBy, jarsBy, servicesBy, name -> shadow);
         try {
             setStatic(Class.forName(FML_LOADER), "gameLayer", layer);
@@ -689,12 +705,24 @@ public final class FmlHost {
 
     // ---- ModFile / scan data -----------------------------------------------------
 
+    private static boolean jarsContainMinecraft(List<Object> infos) throws Exception {
+        for (Object info : infos) if ("minecraft".equals(call(info, "getModId"))) return true;
+        return false;
+    }
+
     private static Object buildModFile(ModSpec mod) throws Exception {
+        return buildModFile(mod, false);
+    }
+
+    private static Object buildModFile(ModSpec mod, boolean vanilla) throws Exception {
         Object secureJar = proxySecureJar(mod);
 
         Class<?> parserIf = Class.forName(MOD_FILE_INFO_PARSER);
-        Method modsToml = Class.forName(MOD_FILE_PARSER)
-                .getMethod("modsTomlParser", Class.forName(I_MOD_FILE));
+        Method modsToml = vanilla
+                ? Class.forName(MOD_FILE_PARSER.substring(0, MOD_FILE_PARSER.lastIndexOf('.'))
+                        + ".locators.MinecraftModInfo").getDeclaredMethod("buildMinecraftModInfo", Class.forName(I_MOD_FILE))
+                : Class.forName(MOD_FILE_PARSER).getMethod("modsTomlParser", Class.forName(I_MOD_FILE));
+        if (vanilla) modsToml.setAccessible(true);
         final String dbgId = mod.id();
         Object parser = Proxy.newProxyInstance(shadowLoader(), new Class<?>[] {parserIf},
                 (proxy, method, args) -> {

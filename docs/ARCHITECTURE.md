@@ -213,29 +213,12 @@ The module ships a JVMTI-based watchdog (M2): heap sampling of the layer's class
 domain, GC-pressure hints, and hard aborts when the budget is breached — the "не жрёт"
 guarantee is runtime-enforced, not only CI-enforced.
 
-## 5. F2V v2 — visual translation (Rust rewrite)
+## 5. External visual mods
 
-Original F2V (Java, private repo `jefthebuilder/F2V`, 718 files / ~226k lines) proved
-that vanilla clients can render modded content. v2 ports the *pipeline* into
-`cim-f2v` and moves execution from inside the modded server to inside Paper:
-
-1. **Discovery** (server-side, static): the original `ClientSurfaceScanner` /
-   `RendererBytecodeScanner` bytecode analysis becomes a Rust pipeline built on
-   `cim-modscan`'s classfile parser (constant-pool + annotation level first; the
-   stack-simulation analysis follows in M4+).
-2. **Registry & id projection**: modded entities/blocks/items get vanilla-protocol
-   representations via `cim-registry` snapshots + F2V mapping tables.
-3. **Packet rewriting**: CRUSSTY net hooks intercept outbound packets; spawn/metadata/
-   chunk/blocks-update packets carrying modded ids are rewritten to their vanilla
-   stand-ins before leaving the server (`NET_DROP`+inject or in-place rewrite).
-4. **Resource pack synthesis**: model/texture extraction (PackBuilder port) generates
-   a server-sent resource pack so vanilla clients render modded *shapes*, not just
-   stand-in cubes.
-5. **GUI scenes**: server-authored HUD surfaces (ClientOnlyHudSimulator port) for
-   modded menus.
-
-Milestone mapping is in `ROADMAP.md`; the subsystem-by-subsystem port matrix is in
-`F2V_ANALYSIS.md`.
+Visual translation runs in the separately installed mod. The engine exposes
+the layer's real mod metadata and module resources. The Paper plugin forwards
+explicitly configured command roots to the mod dispatcher via cimlive and
+renders standard inventory responses. See the README for scope and setup.
 
 ## 6. Testing strategy (CI-first)
 

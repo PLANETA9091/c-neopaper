@@ -82,8 +82,7 @@ test-mods/            first-party NeoForge 1.21.1 test mod (cimtest)
 live-mod/             cimlive (NeoForge 1.21.1) — shipped inside the module bundle
 third_party/          vendored cplug-abi + cplug-sdk (MIT, from CRUSSTY)
 docs/                 ARCHITECTURE / ROADMAP
-scripts/              build, packaging, perf budgets, F2V table snapshots for the
-                      engine e2e (canonical copies live in c-imagine)
+scripts/              builds, packaging, integration checks and performance budgets
 ```
 
 ## Install on a CRUSSTY server
@@ -102,11 +101,41 @@ cd my-server
 crussty install PLANETA9091/c-neopaper
 
 # 2) the Paper bridge plugin ships in the bundle but Paper only reads plugins/
-#    — copy it (see docs/ARCHITECTURE.md for the module layout)
+mkdir -p plugins mods
+cp modules/imagine/cim-paper-plugin.jar plugins/
 ```
 
 The packaged module id stays `imagine` (existing CRUSSTY servers keep
 `modules/imagine/` working unchanged).
+
+## External NeoForge mods
+
+Install the NeoForge 21.1.265 server libraries into `layer1211/` and set
+`crus/c-imagine.json` to `{"layerDir":"layer1211/libraries","bundledMods":true}`.
+Place the actual NeoForge 1.21.1 mod jars in `mods/`. The bridge requires
+the matching cimlive build. Replace any old copy in `mods/` when upgrading.
+
+The Paper plugin ships no visual translator or pack generator. For example,
+to run a separately installed F2V mod with its own item conversion method,
+set these environment variables before starting CRUSSTY.
+
+```bash
+export CIM_MOD_COMMANDS=f2v
+export CIM_ITEM_MAPPER='dev.f2v.bridge.VanillaItemMapper#mapStack'
+crussty run
+```
+
+Only enable trusted player commands. The comma-separated roots must exist
+in the real NeoForge dispatcher. The optional mapper is a public static
+method accepting and returning a NeoForge ItemStack. The bridge supports
+text replies, standard chest grids and creative grants. Arbitrary custom
+payloads, client HUDs and complete inventory synchronization remain open.
+
+For a local 26.3 client, configure the external mod's HTTP listener on
+`127.0.0.1:25582` and set Paper's `resource-pack` to
+`http://127.0.0.1:25582/f2v-26_2.zip`. Wait for HTTP publication before
+joining. Remote players need a reachable URL. Confirm the pack reload in
+the client log. A protocol bot can acknowledge a pack without rendering it.
 
 ## Relationship to other repos
 

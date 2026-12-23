@@ -32,6 +32,24 @@ public final class SessionServerPlayer extends ServerPlayer {
     private AbstractContainerMenu opened;
     private int nextId;
 
+    java.util.List<String> commandMessages;
+
+    @Override public void displayClientMessage(net.minecraft.network.chat.Component text, boolean actionBar) {
+        commandMessages.add(text.getString());
+    }
+
+    @Override public void sendSystemMessage(net.minecraft.network.chat.Component text) {
+        commandMessages.add(text.getString());
+    }
+
+    // Synchronize the session without broadcasting a game mode change in the facade level.
+    static final class SessionMode extends net.minecraft.server.level.ServerPlayerGameMode {
+        SessionMode(ServerPlayer player) { super(player); }
+        void sync(net.minecraft.world.level.GameType type) {
+            setGameModeForPlayer(type, getGameModeForPlayer());
+        }
+    }
+
     /** Never called: the instance comes from {@link #create}. */
     private SessionServerPlayer() {
         super(null, null, null, null);
@@ -61,6 +79,7 @@ public final class SessionServerPlayer extends ServerPlayer {
                 }
             }
         }
+        self.commandMessages = new java.util.ArrayList<>();
         self.containerMenu = self.inventoryMenu;
         self.connection = SessionConnection.create(self);
         // ServerPlayer.server is final: the field is set as the allocated instance has none.
@@ -72,8 +91,8 @@ public final class SessionServerPlayer extends ServerPlayer {
             // (Supplementaries' cannon checks whether the player may build).
             Field gameMode = ServerPlayer.class.getDeclaredField("gameMode");
             gameMode.setAccessible(true);
-            net.minecraft.server.level.ServerPlayerGameMode mode = new net.minecraft.server.level.ServerPlayerGameMode(self);
-            mode.changeGameModeForPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+            net.minecraft.server.level.ServerPlayerGameMode mode = new SessionMode(self);
+            ((SessionMode) mode).sync(net.minecraft.world.level.GameType.SURVIVAL);
             gameMode.set(self, mode);
             // ServerPlayer's constructor sets this to Vec3.ZERO. The allocation above skips the
             // constructor, so it stayed null, and Player.getKnownMovement()'s callers (item use:
@@ -205,7 +224,7 @@ public final class SessionServerPlayer extends ServerPlayer {
 
     @Override
     public boolean isCreative() {
-        return false;
+        return gameMode != null && gameMode.getGameModeForPlayer().isCreative();
     }
 
     @Override
