@@ -87,6 +87,15 @@ public final class ModWorldgen {
         return check != null && check.hasTicking(world, chunkX, chunkZ);
     }
     private static volatile Function<String, String> layer;
+    /**
+     * The modded block id -> the carrier state TEXT its ledger row names (the note-block or
+     * mushroom state, 15-e86): the populator writes a mod block as this carrier. The rows
+     * belong to the F2V ledger, which lives in the c-imagine lab since the repo split — the
+     * lab hands the map over across the plugin boundary (by value, the same contract the
+     * bridge surfaces carry); without an injector the populator keeps the measured
+     * post-refactor behavior (mod states refuse, NO_CARRIER counts them).
+     */
+    private static volatile Map<String, String> carrierStates = Map.of();
     private static volatile Logger log = Logger.getLogger("c-imagine");
     /** Set when the layer never answered: nothing more is deferred and the pending set is dropped. */
     private static volatile boolean gaveUp;
@@ -171,6 +180,19 @@ public final class ModWorldgen {
         Thread thread = new Thread(ModWorldgen::fetchPlan, "cim-worldgen");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * Hands the populator the carrier-state table (modded id -> the carrier state text its
+     * ledger row names, 15-e86). The table is copied; a later call replaces it whole. The
+     * display-family rows must not enter it: a populator cannot spawn entities (the old
+     * recordDisplay/flushDisplays surface the refactor deleted stays deleted — the display
+     * families reach the world through the lab's own surfaces, not through worldgen).
+     */
+    public static void setCarrierStates(Map<String, String> byModdedId) {
+        carrierStates = byModdedId == null ? Map.of() : Map.copyOf(byModdedId);
+        log.info(LOG_PREFIX + "worldgen: carrier states injected (" + carrierStates.size()
+                + " mod block(s) with a note/mushroom carrier)");
     }
 
     /** Waits (off the main thread) until the layer's listing is in; false when it never came. */
@@ -795,8 +817,16 @@ public final class ModWorldgen {
             return cached;
         }
         if (!state.startsWith("minecraft:")) {
-            NO_CARRIER.incrementAndGet();
-            return null;
+            // 15-e86: the carrier translation is back — the mod block becomes the
+            // note-block/mushroom carrier its ledger row names (the pre-refactor
+            // measured shape); the table rides in from the lab across the boundary.
+            String id = state.indexOf('[') < 0 ? state : state.substring(0, state.indexOf('['));
+            String text = carrierStates.get(id);
+            if (text == null) {
+                NO_CARRIER.incrementAndGet();
+                return null;
+            }
+            state = text;
         }
         try {
             BlockData data = Bukkit.createBlockData(state);
