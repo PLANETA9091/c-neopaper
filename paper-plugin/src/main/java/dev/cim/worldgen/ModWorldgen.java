@@ -96,6 +96,14 @@ public final class ModWorldgen {
      * post-refactor behavior (mod states refuse, NO_CARRIER counts them).
      */
     private static volatile Map<String, String> carrierStates = Map.of();
+    /**
+     * The display-family ids the lab's ledger hands over (the carrier table's boundary law,
+     * 15-e87): a populator cannot spawn entities, so a display-family set is recorded for its
+     * chunk's load instead of written. The injector-absent behavior is the 300ba75 measured
+     * state: an empty set lets every display-family id fall to the carrier table's own refusal
+     * (NO_CARRIER — the honest absence, never a silent fake).
+     */
+    private static volatile java.util.Set<String> displayIds = java.util.Set.of();
     private static volatile Logger log = Logger.getLogger("c-imagine");
     /** Set when the layer never answered: nothing more is deferred and the pending set is dropped. */
     private static volatile boolean gaveUp;
@@ -115,6 +123,7 @@ public final class ModWorldgen {
     private static final AtomicLong SETS = new AtomicLong();
     private static final AtomicLong NOT_READY = new AtomicLong();
     private static final AtomicLong NO_CARRIER = new AtomicLong();
+    private static final AtomicLong DISPLAY = new AtomicLong();
 
     private static final AtomicLong BAD_STATE = new AtomicLong();
     private static final AtomicLong OUTSIDE = new AtomicLong();
@@ -132,6 +141,19 @@ public final class ModWorldgen {
      *  (the honest coverage gap — each fresh boot still gets its three attempts, the measured
      *  3 x 30 s bound fires inside the harness's awaitBackfill window). */
     static final java.util.concurrent.atomic.AtomicLong GAVEUP_WEDGED = new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * Display-family blocks a chunk's decoration placed, by chunk key: a
+     * populator cannot spawn entities, so the positions wait here until the
+     * chunk loads — {@link #flushDisplays} writes them into the chunk's PDC
+     * (the same key the imported-world path uses) and the lab's DisplayCarriers
+     * adopts them into item displays. (The old route at 43ca41b^, restored
+     * 15-e87 after the refactor cut it.)
+     */
+    static final Map<Long, List<String>> DISPLAY_QUEUE = new ConcurrentHashMap<>();
+
+    /** docs/bugs.md #18: the queued display positions the flush actually wrote into their chunks. */
+    static final java.util.concurrent.atomic.AtomicLong DISPLAY_FLUSHED = new java.util.concurrent.atomic.AtomicLong();
 
     /** Chunks whose biome grid was written from the layer's map (slice 1). */
     static final AtomicLong BIOME_CHUNKS = new AtomicLong();
@@ -185,14 +207,27 @@ public final class ModWorldgen {
     /**
      * Hands the populator the carrier-state table (modded id -> the carrier state text its
      * ledger row names, 15-e86). The table is copied; a later call replaces it whole. The
-     * display-family rows must not enter it: a populator cannot spawn entities (the old
-     * recordDisplay/flushDisplays surface the refactor deleted stays deleted — the display
-     * families reach the world through the lab's own surfaces, not through worldgen).
+     * display-family rows must not enter it: a populator cannot spawn entities — a
+     * display-family set is recorded for its chunk's load instead (the restored
+     * recordDisplay/flushDisplays route, 15-e87; the ids ride setDisplayIds).
      */
     public static void setCarrierStates(Map<String, String> byModdedId) {
         carrierStates = byModdedId == null ? Map.of() : Map.copyOf(byModdedId);
         log.info(LOG_PREFIX + "worldgen: carrier states injected (" + carrierStates.size()
                 + " mod block(s) with a note/mushroom carrier)");
+    }
+
+    /**
+     * Hands the populator the display-family id set (modded ids whose ledger row renders as a
+     * barrier + ItemDisplay, 15-e87). The set is copied; a later call replaces it whole. A
+     * display-family set cannot be written from a populator (no entities there): the position
+     * is recorded for its chunk's load instead — {@link #flushDisplays} writes the chunk's PDC
+     * and the lab's chunk-load adopt spawns the displays.
+     */
+    public static void setDisplayIds(java.util.Collection<String> ids) {
+        displayIds = ids == null ? java.util.Set.of() : java.util.Set.copyOf(ids);
+        log.info(LOG_PREFIX + "worldgen: display ids injected (" + displayIds.size()
+                + " mod block(s) whose row renders as a display)");
     }
 
     /** Waits (off the main thread) until the layer's listing is in; false when it never came. */
@@ -779,6 +814,16 @@ public final class ModWorldgen {
                     int y = Integer.parseInt(f[2]);
                     int z = baseZ + Integer.parseInt(f[3]);
                     String state = f[4];
+                    int bracket = state.indexOf('[');
+                    String id = bracket < 0 ? state : state.substring(0, bracket);
+                    if (!id.startsWith("minecraft:") && displayIds.contains(id)) {
+                        // No entity from a populator: remember it for the
+                        // chunk-load flush (barrier + item display). The old
+                        // 43ca41b^ rows-based check; the set rides in from the lab.
+                        DISPLAY.incrementAndGet();
+                        recordDisplay(chunkX, chunkZ, x, y, z, id);
+                        continue;
+                    }
                     BlockData data = data(state, cache);
                     if (data == null) {
                         continue;
@@ -821,6 +866,10 @@ public final class ModWorldgen {
             // note-block/mushroom carrier its ledger row names (the pre-refactor
             // measured shape); the table rides in from the lab across the boundary.
             String id = state.indexOf('[') < 0 ? state : state.substring(0, state.indexOf('['));
+            if (displayIds.contains(id)) {
+                DISPLAY.incrementAndGet();
+                return null;
+            }
             String text = carrierStates.get(id);
             if (text == null) {
                 NO_CARRIER.incrementAndGet();
@@ -838,6 +887,53 @@ public final class ModWorldgen {
         }
     }
 
+    private static void recordDisplay(int chunkX, int chunkZ, int x, int y, int z, String id) {
+        long key = chunkKey(chunkX, chunkZ);
+        DISPLAY_QUEUE.computeIfAbsent(key, k -> java.util.Collections.synchronizedList(new ArrayList<>()))
+                .add(id + "|" + x + "|" + y + "|" + z);
+    }
+
+    private static long chunkKey(int chunkX, int chunkZ) {
+        return ((long) chunkX << 32) ^ (chunkZ & 0xFFFF_FFFFL);
+    }
+
+    /**
+     * Writes the chunk's recorded display-family positions into its PDC
+     * ({@code cim:disp_x_y_z = <mod id>}), which is what the lab's
+     * {@code dev.cim.f2v.DisplayCarriers} reads when it adopts a chunk.
+     * Called from the chunk-load path before the adopt. (The old route at
+     * 43ca41b^, restored 15-e87; the lab's lane calls it across the
+     * PaperBridge boundary.)
+     */
+    public static int flushDisplays(org.bukkit.Chunk chunk) {
+        List<String> queued = DISPLAY_QUEUE.remove(chunkKey(chunk.getX(), chunk.getZ()));
+        if (queued == null || queued.isEmpty()) {
+            return 0;
+        }
+        var pdc = chunk.getPersistentDataContainer();
+        int written = 0;
+        synchronized (queued) {
+            for (String entry : queued) {
+                String[] f = entry.split("\\|");
+                if (f.length != 4) {
+                    continue;
+                }
+                try {
+                    int x = Integer.parseInt(f[1]);
+                    int y = Integer.parseInt(f[2]);
+                    int z = Integer.parseInt(f[3]);
+                    pdc.set(new org.bukkit.NamespacedKey("cim", "disp_" + x + "_" + y + "_" + z),
+                            org.bukkit.persistence.PersistentDataType.STRING, f[0]);
+                    written++;
+                } catch (IllegalArgumentException ignored) {
+                    // an unconvertible key: skip the cell, keep the rest
+                }
+            }
+        }
+        DISPLAY_FLUSHED.addAndGet(written);
+        return written;
+    }
+
     /** One request to the layer (null when it is not up yet). */
     public static String ask(String request) {
         Function<String, String> fn = layer;
@@ -848,7 +944,7 @@ public final class ModWorldgen {
     public static String stats() {
         long chunks = CHUNKS.get();
         return "chunks=" + chunks + " sets=" + SETS.get() + " average_us=" + (chunks == 0 ? 0 : NANOS.get() / chunks / 1000)
-                + " not_ready=" + NOT_READY.get() + " no_carrier=" + NO_CARRIER.get()
+                + " not_ready=" + NOT_READY.get() + " no_carrier=" + NO_CARRIER.get() + " display=" + DISPLAY.get()
                 + " bad_state=" + BAD_STATE.get() + " outside=" + OUTSIDE.get() + " clipped=" + CLIPPED.get()
                 + " block_entities=" + BLOCK_ENTITIES.get() + " window_writes=" + WINDOW_WRITES.get()
                 + " partial_height=" + PARTIAL_HEIGHTS.get() + " backfilled=" + BACKFILLED.get()
@@ -867,7 +963,7 @@ public final class ModWorldgen {
     public record Census(int features, int modifiers, int skipped, int windowMin, int windowMax,
                          String reasons, boolean planAnswered, boolean gaveUp,
                          long chunks, long sets, long backfilled, long backfillConflicts,
-
+                         long display, long displayQueued, long displayQueueSize,
                          long noCarrier, long badState, long outside, long clipped,
                          long blockEntities, long windowWrites, long partialHeights,
                          long pending, long notReady, long gaveUpReentered, long gaveUpWedged,
@@ -882,7 +978,7 @@ public final class ModWorldgen {
                 p == null ? 0 : p.skipped(), p == null ? 0 : p.windowMin(), p == null ? 0 : p.windowMax(),
                 p == null ? "" : p.reasons(), p != null, gaveUp(),
                 CHUNKS.get(), SETS.get(), BACKFILLED.get(), BACKFILL_CONFLICTS.get(),
-
+                DISPLAY.get(), DISPLAY_FLUSHED.get(), DISPLAY_QUEUE.size(),
                 NO_CARRIER.get(), BAD_STATE.get(), OUTSIDE.get(), CLIPPED.get(),
                 BLOCK_ENTITIES.get(), WINDOW_WRITES.get(), PARTIAL_HEIGHTS.get(),
                 PENDING.size(), NOT_READY.get(), GAVEUP_REENTERED.get(), GAVEUP_WEDGED.get(),
@@ -922,6 +1018,11 @@ public final class ModWorldgen {
         sb.append("biomes: chunks=").append(c.biomeChunks()).append(" cells=").append(c.biomeCells())
                 .append(" resolved=").append(c.biomes()).append('\n');
 
+        if (c.display() > 0 || c.displayQueued() > 0 || c.displayQueueSize() > 0) {
+            sb.append("gap display-family: written=").append(c.display()).append(" flushed=").append(c.displayQueued())
+                    .append(" queued=").append(c.displayQueueSize())
+                    .append(" (a populator cannot spawn entities: the positions wait for their chunk loads)\n");
+        }
         if (c.noCarrier() > 0) {
             sb.append("gap no-carrier: ").append(c.noCarrier()).append(" (no Paper representation)\n");
         }
@@ -971,15 +1072,15 @@ public final class ModWorldgen {
         List<String> fails = new ArrayList<>();
         // the not-answered plan names itself
         String waiting = censusText(new Census(0, 0, 0, 0, 0, "", false, false, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Map.of()));
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Map.of()));
         check(fails, "waiting: the layer plan names itself", waiting.contains("layer plan: NOT ANSWERED (still waiting)"));
         check(fails, "waiting: no gaps printed", !waiting.contains("gap "));
         String gaveUp = censusText(new Census(0, 0, 0, 0, 0, "", false, true, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Map.of()));
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Map.of()));
         check(fails, "gave up: named", gaveUp.contains("the layer gave up"));
         // the answered plan: the features/modifiers/window ride, the coverage rides
         String answered = censusText(new Census(12, 3, 2, -64, 96, "the reasons text", true, false,
-                41, 7, 5, 1, 0, 0, 0, 0, 2, 9, 0, 0, 0, 0, 0, 3, 48, 7, Map.of()));
+                41, 7, 5, 1, 0, 0, 0, 0, 0, 0, 0, 2, 9, 0, 0, 0, 0, 0, 3, 48, 7, Map.of()));
         check(fails, "answered: the plan numbers ride", answered.contains("features=12 modifiers=3 skipped=2 window=y[-64,96]")
                 && answered.contains("reasons=the reasons text"));
         check(fails, "answered: the coverage rides", answered.contains("chunks=41 states_written=7 backfilled=5")
@@ -987,9 +1088,10 @@ public final class ModWorldgen {
         check(fails, "answered: a silent census prints no gaps", !answered.contains("gap "));
         // the gap law: a non-zero gap names itself, the zeros stay silent
         String gaps = censusText(new Census(12, 3, 2, -64, 96, "", true, false,
-                41, 7, 5, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 0, 0, 0, 0,
+                41, 7, 5, 1, 3, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 0, 0, 0, 0,
                 Map.of("fakemod:vein", 3L)));
 
+        check(fails, "gap display-family: named with the queue", gaps.contains("gap display-family: written=3 flushed=2 queued=1"));
         check(fails, "gap no-carrier: named", gaps.contains("gap no-carrier: 4"));
         check(fails, "gap bad-state: named", gaps.contains("gap bad-state: 5"));
         check(fails, "gap outside-window: named", gaps.contains("gap outside-window: 6"));
@@ -1000,7 +1102,7 @@ public final class ModWorldgen {
                 && gaps.contains("fakemod:vein x3"));
         // the failed table rides sorted (a TreeMap)
         String sorted = censusText(new Census(0, 0, 0, 0, 0, "", true, false, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                 new TreeMap<>(Map.of("z:later", 1L, "a:early", 2L))));
         check(fails, "the failed table sorts by id", sorted.indexOf("a:early") >= 0
                 && sorted.indexOf("a:early") < sorted.indexOf("z:later"));
@@ -1008,11 +1110,11 @@ public final class ModWorldgen {
         // re_entered (the fresh boot's second chance) + wedged_again (the honest gap);
         // a working ledger (re-entered, then decorated) is NOT a gap and stays silent
         String secondChance = censusText(new Census(12, 3, 2, -64, 96, "", true, false,
-                41, 7, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 7, Map.of()));
+                41, 7, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 7, Map.of()));
         check(fails, "second chance: the ledger gap names itself",
                 secondChance.contains("gap gave-up-ledger: re_entered=1 wedged_again=1"));
         String ledgerWorked = censusText(new Census(12, 3, 2, -64, 96, "", true, false,
-                41, 7, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 7, Map.of()));
+                41, 7, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 7, Map.of()));
         check(fails, "second chance: a working ledger is not a gap", !ledgerWorked.contains("gave-up-ledger"));
         System.out.println(fails.isEmpty() ? "ModWorldgen selftest ALL OK"
                 : "ModWorldgen selftest FAILED: " + fails);
