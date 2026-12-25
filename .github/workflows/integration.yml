@@ -202,13 +202,28 @@ jobs:
             sleep 2
           done
           timeout 90 crussty stop || true
-          # wait for the actual server JVM to exit (crussty guard checks a
-          # LIVE pid from -Donload.pidFile= — Paper shutdown takes seconds)
+          # wait for BOTH JVMs to exit (the launcher rides onload.pidFile=, the KERNEL
+          # server JVM rides agentpath ...libcrussty_runtime.so=...kernel=paper-26.3.jar
+          # with no pidFile flag of its own — a launcher-only wait misses the kernel,
+          # and an orphaned kernel holds 25565 so the next crussty run refuses)
           for i in $(seq 1 60); do
-            pgrep -f onload.pidFile >/dev/null || break
+            pgrep -f "onload.pidFile|libcrussty_runtime.so.*kernel=" >/dev/null || break
             sleep 2
           done
-          pgrep -f onload.pidFile >/dev/null && { pkill -9 -f onload.pidFile || true; sleep 5; }
+          if pgrep -f "onload.pidFile|libcrussty_runtime.so.*kernel=" >/dev/null; then
+            # The kernel outlived the graceful stop here too: NAME its blocked thread
+            # before the kill (the 2026-12-24 runner roll hangs the shutdown at the
+            # MoonriseCommon pool-termination tail — the bisect flight at the last
+            # green SHA 74c3da0c hung identically; the orphaned kernel is what holds
+            # 25565 against the next boot). The jstack rides the integration-logs artifact.
+            KPID=$(pgrep -f "libcrussty_runtime.so.*kernel=" | head -1)
+            if [ -n "$KPID" ]; then
+              "$JAVA_HOME/bin/jstack" "$KPID" > srv/jstack-boot1-stop.txt 2>&1 || true
+            fi
+            pkill -9 -f onload.pidFile || true
+            pkill -9 -f "libcrussty_runtime.so.*kernel=" || true
+            sleep 5
+          fi
           cd ..
           wait $BOT_PID 2>/dev/null || true
           echo "--- tail of cimbot.log ---"
@@ -411,11 +426,41 @@ jobs:
           # can outlive the CLI for seconds while Paper saves. Stop, then
           # wait for the JVM process itself to disappear.
           timeout 90 crussty stop || true
+          # wait for BOTH JVMs to exit (the 2026-12-25 refusal dig's empirical receipt:
+          # there are two — the launcher riding onload.pidFile= and the KERNEL server JVM
+          # riding agentpath ...libcrussty_runtime.so=...kernel=paper-26.3.jar with NO
+          # pidFile flag of its own; when the launcher dies the kernel can outlive the
+          # stop ORPHANED and LISTENING on 25565, and a launcher-only pgrep breaks the
+          # wait instantly while the real server lives — the boot2 refusal's own mode)
           for i in $(seq 1 60); do
-            pgrep -f onload.pidFile >/dev/null || break
+            pgrep -f "onload.pidFile|libcrussty_runtime.so.*kernel=" >/dev/null || break
             sleep 2
           done
-          pgrep -f onload.pidFile >/dev/null && { pkill -9 -f onload.pidFile || true; sleep 5; }
+          if pgrep -f "onload.pidFile|libcrussty_runtime.so.*kernel=" >/dev/null; then
+            # The kernel outlived the graceful stop: NAME its blocked thread before the
+            # kill. The 2026-12-24 runner roll hangs the shutdown at the MoonriseCommon
+            # pool-termination tail (the bisect flight at the last green SHA 74c3da0c
+            # hung identically on 2026-12-25 — the red's owner is the environment, not
+            # a commit). The jstack rides the restart-logs artifact.
+            KPID=$(pgrep -f "libcrussty_runtime.so.*kernel=" | head -1)
+            if [ -n "$KPID" ]; then
+              "$JAVA_HOME/bin/jstack" "$KPID" > jstack-boot2-preflight.txt 2>&1 || true
+            fi
+            pkill -9 -f onload.pidFile || true
+            pkill -9 -f "libcrussty_runtime.so.*kernel=" || true
+            sleep 5
+          fi
+          # 15-e87 THE GUARD DIG (the empirical receipt, the sandbox boot + SIGKILL):
+          # the JVM rides -agentpath:./libcrussty_runtime.so=onload.pidFile=/tmp/crussty-<dir>.pid
+          # and the runtime cleans that file ONLY on a graceful exit — a SIGKILL leaves it
+          # behind, and the next crussty run reads it and refuses with 'server already
+          # running' (the boot2 red's own mode, 2026-12-24/25). Clear it here, loudly,
+          # before the run — never silently.
+          GUARD="/tmp/crussty-$(basename "$(pwd)").pid"
+          if [ -f "$GUARD" ]; then
+            echo "stale crussty guard: $GUARD (pid $(cat "$GUARD" 2>/dev/null || echo '?') — dead after the SIGKILL fallback); clearing before the run"
+            rm -f "$GUARD"
+          fi
           # Stop as soon as the restore contract is decided (the smoke's verdict follows
           # the sidecar restore): waiting out the 4-minute cap cost 240 s every run.
           crussty run > boot2.log 2>&1 &
@@ -455,6 +500,7 @@ jobs:
           name: integration-restart-logs
           path: |
             srv/boot2.log
+            srv/jstack-boot2-preflight.txt
             srv/c-imagine/sidecar.tsv
           if-no-files-found: ignore
 
@@ -465,6 +511,7 @@ jobs:
           name: integration-logs
           path: |
             srv/boot.log
+            srv/jstack-boot1-stop.txt
             cimbot.log
             cimbot-report.json
             cimbot-exit
