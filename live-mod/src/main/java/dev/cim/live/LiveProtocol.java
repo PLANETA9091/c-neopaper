@@ -93,6 +93,10 @@ public final class LiveProtocol {
             if (head[0].equals("save")) {
                 return save(head);
             }
+            if (head[0].equals("widget-census")) {
+                if(head.length!=4)throw new IllegalArgumentException("widget census coordinates");
+                return NativeValueWidgets.census(pos(head,1),LiveMenus.level(),TICKING);
+            }
             if (head[0].equals("motor-control")) {
                 return NativeMotorControl.run(head,LiveMenus.level(),TICKING);
             }
@@ -136,6 +140,11 @@ public final class LiveProtocol {
             }
             UUID id = UUID.fromString(head[1]);
             return switch (head[0]) {
+                case "widget-native" -> {
+                    SessionServerPlayer player = LiveMenus.session(id, head[2]);
+                    readInventory(player, lines);
+                    yield NativeValueWidgets.run(head,player,LiveMenus.level(),TICKING);
+                }
                 case "open-item" -> {
                     // open-item TAB uuid TAB name [TAB sneaking 1|0]
                     SessionServerPlayer player = LiveMenus.session(id, head[2]);
