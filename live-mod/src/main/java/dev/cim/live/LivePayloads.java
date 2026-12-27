@@ -120,6 +120,39 @@ final class LivePayloads {
         return dispatch(player, custom);
     }
 
+    /** Source-proven public static factory for a native serverbound payload.
+     * Only the zero-argument or one public MenuType field constructor-shaped
+     * factories are accepted here. No arbitrary reflective invocation/data. */
+    static String navigationFactory(SessionServerPlayer player,String payloadClass,String factory,List<String> args)
+            throws Exception {
+        AbstractContainerMenu menu=player.opened();
+        if(menu==null)throw new IllegalStateException("no menu");
+        int sep=factory.indexOf(':');
+        if(sep<1)throw new IllegalArgumentException("factory descriptor missing");
+        String name=factory.substring(0,sep),desc=factory.substring(sep+1);
+        ClassLoader loader=menu.getClass().getClassLoader();
+        Class<?> type=load(payloadClass,loader);
+        if(!CustomPacketPayload.class.isAssignableFrom(type))throw new IllegalArgumentException("not native payload class");
+        var wanted=org.objectweb.asm.Type.getArgumentTypes(desc);
+        if(!org.objectweb.asm.Type.getReturnType(desc).getClassName().equals(payloadClass.replace('/','.'))||
+                wanted.length!=args.size()||wanted.length>1)throw new IllegalArgumentException("unsupported native factory shape");
+        Object[] values=new Object[wanted.length];
+        Class<?>[] params=new Class<?>[wanted.length];
+        if(wanted.length==1){
+            if(!wanted[0].getDescriptor().equals("Lnet/minecraft/world/inventory/MenuType;")||!args.getFirst().startsWith("static:"))
+                throw new IllegalArgumentException("factory argument not a proven MenuType field");
+            String member=args.getFirst().substring(7);int dot=member.lastIndexOf('.');
+            Field field=load(member.substring(0,dot),loader).getField(member.substring(dot+1));
+            if(!java.lang.reflect.Modifier.isStatic(field.getModifiers())||field.getType()!=net.minecraft.world.inventory.MenuType.class)
+                throw new IllegalArgumentException("not a public native MenuType");
+            values[0]=field.get(null);params[0]=field.getType();
+        }
+        Method method=type.getMethod(name,params);
+        if(!java.lang.reflect.Modifier.isStatic(method.getModifiers())||method.getReturnType()!=type)
+            throw new IllegalArgumentException("factory not native payload factory");
+        return dispatch(player,(CustomPacketPayload)method.invoke(null,values));
+    }
+
     /**
      * A record payload built from the plain values a real client's press sent (a merchant
      * offer's index): its canonical constructor, then the mod's own handler.

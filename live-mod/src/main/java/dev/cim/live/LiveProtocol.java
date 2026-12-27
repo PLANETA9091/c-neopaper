@@ -720,7 +720,26 @@ public final class LiveProtocol {
                 }
                 case "menu-layout" -> {
                     SessionServerPlayer player = LiveMenus.existingSession(id);
-                    yield NativeMenuSchema.describe(player == null ? null : player.opened());
+                    yield NativeMenuSchema.describe(player == null ? null : player.opened())+
+                            (player==null||player.opened()==null?"":"menu-epoch\t"+player.menuEpoch()+"\n");
+                }
+                case "menu-click" -> {
+                    SessionServerPlayer player=LiveMenus.existingSession(id);
+                    if(player==null||player.opened()==null||player.menuEpoch()!=Long.parseLong(head[2]))
+                        yield "error\tstale native menu generation";
+                    int slot=Integer.parseInt(head[3]),button=Integer.parseInt(head[4]);
+                    if(slot<0||slot>=player.opened().slots.size()||button<0||button>1||
+                            !player.opened().slots.get(slot).isActive())yield "error\tinvalid native slot click";
+                    LiveMenus.click(player,slot,button,ClickType.PICKUP);
+                    yield state(player,player.opened());
+                }
+                case "menu-factory" -> {
+                    SessionServerPlayer player=LiveMenus.existingSession(id);
+                    if(player==null||player.opened()==null||player.menuEpoch()!=Long.parseLong(head[2]))
+                        yield "error\tstale native menu generation";
+                    String pressed=LivePayloads.navigationFactory(player,head[3],head[4],
+                            java.util.Arrays.asList(head).subList(5,head.length));
+                    yield "pressed\t"+pressed+"\n"+state(player,player.opened());
                 }
                 case "click" -> {
                     SessionServerPlayer player = LiveMenus.session(id, "cimlive");

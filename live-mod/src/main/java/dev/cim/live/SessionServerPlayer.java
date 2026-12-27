@@ -31,6 +31,10 @@ public final class SessionServerPlayer extends ServerPlayer {
 
     private AbstractContainerMenu opened;
     private int nextId;
+    private static final java.util.concurrent.atomic.AtomicLong MENU_EPOCHS=new java.util.concurrent.atomic.AtomicLong();
+    private long menuEpoch;
+    long menuEpoch(){return menuEpoch;}
+
 
     java.util.List<String> commandMessages;
 
@@ -165,9 +169,11 @@ public final class SessionServerPlayer extends ServerPlayer {
         nextId = nextId % 100 + 1;
         AbstractContainerMenu menu = provider.createMenu(nextId, getInventory(), this);
         if (menu == null) {
+            opened=null;menuEpoch=0;containerMenu=inventoryMenu;
             return OptionalInt.empty();
         }
         opened = menu;
+        menuEpoch=MENU_EPOCHS.incrementAndGet();
         containerMenu = menu;
         return OptionalInt.of(nextId);
     }
@@ -183,6 +189,7 @@ public final class SessionServerPlayer extends ServerPlayer {
             opened.removed(this);
         }
         opened = null;
+        menuEpoch=0;
         containerMenu = inventoryMenu;
     }
 
