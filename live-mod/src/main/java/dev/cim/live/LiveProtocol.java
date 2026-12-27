@@ -718,6 +718,10 @@ public final class LiveProtocol {
                     BLOCKS.remove(id);
                     yield "error\tunsupported opener " + opener;
                 }
+                case "menu-layout" -> {
+                    SessionServerPlayer player = LiveMenus.existingSession(id);
+                    yield NativeMenuSchema.describe(player == null ? null : player.opened());
+                }
                 case "click" -> {
                     SessionServerPlayer player = LiveMenus.session(id, "cimlive");
                     LiveMenus.click(player, Integer.parseInt(head[2]), Integer.parseInt(head[3]),

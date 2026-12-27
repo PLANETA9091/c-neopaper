@@ -50,6 +50,11 @@ public final class LiveMenus {
         return SESSIONS.computeIfAbsent(id, k -> SessionServerPlayer.create(level(), new GameProfile(k, name)));
     }
 
+    /** Read-only lookup for a previously opened native menu; never creates a session. */
+    static synchronized SessionServerPlayer existingSession(UUID id) {
+        return SESSIONS.get(id);
+    }
+
     /** Every live session, for the tick. */
     static synchronized java.util.List<SessionServerPlayer> openSessions() {
         return new java.util.ArrayList<>(SESSIONS.values());
