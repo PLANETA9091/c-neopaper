@@ -11,6 +11,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import java.lang.reflect.Method;
 import java.util.Collection;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
+import net.minecraft.network.chat.Component;
 import java.util.Map;
 
 /**
@@ -47,7 +50,7 @@ final class NativeMotorControl {
         int value=(int)get.invoke(behaviour);
         String op=head[4];
         if(op.equals("get")&&head.length==5)return "motor-value\t"+value+"\n";
-        if(!op.equals("ray")&&!op.equals("set"))throw new IllegalArgumentException("motor-control operation");
+        if(!op.equals("ray")&&!op.equals("set")&&!op.equals("describe"))throw new IllegalArgumentException("motor-control operation");
         if(head.length!=(op.equals("set")?13:11))throw new IllegalArgumentException("motor-control ray fields");
         Vec3 start=vec(head,5),end=vec(head,8);
         if(!finite(start)||!finite(end)||start.distanceTo(end)>6.01||start.distanceTo(end)<0.001)
@@ -78,6 +81,31 @@ final class NativeMotorControl {
                     .invoke(transform,level,at,be.getBlockState());
             float scale=(float)sided.getMethod("getScale").invoke(transform);
             float font=(float)sided.getMethod("getFontScale").invoke(transform);
+            if(op.equals("describe")){
+                // This exact motor implementation's createBoard does not read
+                // Player; it constructs the real native board and formatter.
+                // Other provider families must supply their real player context.
+                Object board=behaviourClass.getMethod("createBoard",Player.class,BlockHitResult.class)
+                        .invoke(behaviour,null,hit);
+                Class<?> type=board.getClass();
+                Object initial=behaviourClass.getMethod("getValueSettings").invoke(behaviour);
+                int row=(int)initial.getClass().getMethod("row").invoke(initial);
+                int amount=(int)initial.getClass().getMethod("value").invoke(initial);
+                Component title=(Component)type.getMethod("title").invoke(board);
+                int maximum=(int)type.getMethod("maxValue").invoke(board);
+                int milestone=(int)type.getMethod("milestoneInterval").invoke(board);
+                Object formatter=type.getMethod("formatter").invoke(board);
+                boolean icon=Class.forName(
+                        "com.simibubi.create.foundation.blockEntity.behaviour.ValueSettingsFormatter$ScrollOptionSettingsFormatter",false,loader)
+                        .isInstance(formatter);
+                Collection<?> rows=(Collection<?>)type.getMethod("rows").invoke(board);
+                StringBuilder out=new StringBuilder("value-board\t")
+                        .append(maximum).append('\t').append(milestone).append('\t').append(icon)
+                        .append('\t').append(row).append('\t').append(amount)
+                        .append('\t').append(encoded(title)).append('\t').append(rows.size());
+                for(Object label:rows)out.append('\t').append(encoded((Component)label));
+                return out.append('\n').toString();
+            }
             if(op.equals("set")){
                 int row=Integer.parseInt(head[11]),amount=Integer.parseInt(head[12]);
                 if(row<0||row>1||amount<1||amount>256)throw new IllegalArgumentException("native motor board selection");
@@ -93,6 +121,9 @@ final class NativeMotorControl {
             }
             return "motor-hit\t"+face.getName()+"\t"+(at.getX()+offset.x)+"\t"+(at.getY()+offset.y)+"\t"+(at.getZ()+offset.z)+"\t"+scale+"\t"+font+"\t"+value+"\n";
         }finally{fromSide.invoke(transform,old);}
+    }
+    private static String encoded(Component c){
+        return Base64.getEncoder().encodeToString(c.getString().getBytes(StandardCharsets.UTF_8));
     }
     private static boolean finite(Vec3 p){return Double.isFinite(p.x)&&Double.isFinite(p.y)&&Double.isFinite(p.z);}
     private static Vec3 vec(String[] head,int i){
