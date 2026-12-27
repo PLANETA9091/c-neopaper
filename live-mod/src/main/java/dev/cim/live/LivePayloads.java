@@ -120,6 +120,30 @@ final class LivePayloads {
         return dispatch(player, custom);
     }
 
+    /** Source-proven integer widget: validate its real registered action and
+     * getter against the current native menu. Dispatch original packet with
+     * actual current container ID; no direct setter or simulated mutation. */
+    static int menuNumber(SessionServerPlayer p,String getter,String action,String payload,Integer write)throws Exception {
+        AbstractContainerMenu m=p.opened();
+        if(m==null)throw new IllegalStateException("no menu");
+        Method get=m.getClass().getMethod(getter);
+        if(!getter.startsWith("get")||get.getReturnType()!=int.class||get.getParameterCount()!=0)
+            throw new IllegalArgumentException("getter not native integer");
+        Field actions=findField(m.getClass(),"clientActions");actions.setAccessible(true);
+        Object entry=((Map<?,?>)actions.get(m)).get(action);
+        if(entry==null)throw new IllegalArgumentException("unregistered native action "+action);
+        Field arg=findField(entry.getClass(),"argClass");arg.setAccessible(true);
+        if(arg.get(entry)!=Integer.class)throw new IllegalArgumentException("native action not integer");
+        if(write!=null){
+            Class<?> type=load(payload,m.getClass().getClassLoader());
+            if(!CustomPacketPayload.class.isAssignableFrom(type))throw new IllegalArgumentException("not native payload");
+            Object packet=type.getConstructor(int.class,String.class,String.class).newInstance(m.containerId,action,write.toString());
+            String result=dispatch(p,(CustomPacketPayload)packet);
+            if(!result.startsWith("handled ")||p.opened()!=m)throw new IllegalStateException("native numeric callback "+result);
+        }
+        return (Integer)get.invoke(m);
+    }
+
     /** Source-proven public static factory for a native serverbound payload.
      * Only the zero-argument or one public MenuType field constructor-shaped
      * factories are accepted here. No arbitrary reflective invocation/data. */

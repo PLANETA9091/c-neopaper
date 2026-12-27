@@ -733,6 +733,14 @@ public final class LiveProtocol {
                     LiveMenus.click(player,slot,button,ClickType.PICKUP);
                     yield state(player,player.opened());
                 }
+                case "menu-number" -> {
+                    SessionServerPlayer player=LiveMenus.existingSession(id);
+                    if(player==null||player.opened()==null||player.menuEpoch()!=Long.parseLong(head[2]))
+                        yield "error\tstale native menu generation";
+                    Integer write=head.length>6?Integer.valueOf(head[6]):null;
+                    int number=LivePayloads.menuNumber(player,head[3],head[4],head[5],write);
+                    yield "menu-number\t"+number+"\n";
+                }
                 case "menu-factory" -> {
                     SessionServerPlayer player=LiveMenus.existingSession(id);
                     if(player==null||player.opened()==null||player.menuEpoch()!=Long.parseLong(head[2]))
