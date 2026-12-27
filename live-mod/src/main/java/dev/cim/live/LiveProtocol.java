@@ -93,6 +93,9 @@ public final class LiveProtocol {
             if (head[0].equals("save")) {
                 return save(head);
             }
+            if (head[0].equals("motor-control")) {
+                return NativeMotorControl.run(head,LiveMenus.level(),TICKING);
+            }
             // Stateless answers about blocks and tools: no player, so no uuid.
             if (head[0].equals("blockinfo")) {
                 return blockInfo(head);
