@@ -65,7 +65,28 @@ final class NativeMenuSchema {
             catch (NoSuchMethodException absent) { resizable=false; }
             out.append("slot-semantic\t").append(i).append('\t').append(name).append('\t')
                     .append(order).append('\t').append(resizable ? "resizable" : "fixed").append('\n');
+            appendIcon(out,slot,i);
         }
         return out.toString();
+    }
+
+    /** Source slot icon is an actual enum identity (not inferred from the
+     * semantic). The native client paints it only when the slot requests it. */
+    private static void appendIcon(StringBuilder out,Slot slot,int index) throws ReflectiveOperationException {
+        Method get;
+        try { get=slot.getClass().getMethod("getIcon"); }
+        catch (NoSuchMethodException absent) { return; }
+        Object value=get.invoke(slot);
+        if(value==null)return;
+        if(!(value instanceof Enum<?> icon)) {
+            out.append("slot-icon-gap\t").append(index).append("\tunknown native icon shape\n");
+            return;
+        }
+        float opacity=((Number)slot.getClass().getMethod("getOpacityOfIcon").invoke(slot)).floatValue();
+        boolean withItem=(Boolean)slot.getClass().getMethod("renderIconWithItem").invoke(slot);
+        boolean enabled=(Boolean)slot.getClass().getMethod("isSlotEnabled").invoke(slot);
+        out.append("slot-icon\t").append(index).append('\t')
+            .append(icon.getDeclaringClass().getName().replace('.', '/')).append('.').append(icon.name())
+            .append('\t').append(opacity).append('\t').append(withItem).append('\t').append(enabled).append('\n');
     }
 }
