@@ -347,6 +347,37 @@ public final class FacadeServerLevel extends ServerLevel {
 
     // --- effects the vanilla client gets from Paper
 
+    /**
+     * The facade has no real network players. Serialize the actual registry-coded
+     * request for the Paper consumer rather than running ServerLevel's null player
+     * list or pretending that an unsupported particle has been delivered.
+     */
+    @Override
+    public <T extends net.minecraft.core.particles.ParticleOptions> int sendParticles(
+            T options, double x, double y, double z, int count,
+            double dx, double dy, double dz, double speed) {
+        captureParticle(null, false, options, x, y, z, count, dx, dy, dz, speed);
+        return 0; // zero network deliveries by the facade; Paper owns the real connections
+    }
+
+    @Override
+    public <T extends net.minecraft.core.particles.ParticleOptions> boolean sendParticles(
+            ServerPlayer player, T options, boolean force, double x, double y, double z,
+            int count, double dx, double dy, double dz, double speed) {
+        captureParticle(player.getUUID(), force, options,
+                x, y, z, count, dx, dy, dz, speed);
+        return false;
+    }
+
+    private void captureParticle(UUID recipient, boolean force, net.minecraft.core.particles.ParticleOptions options,
+                                 double x, double y, double z, int count,
+                                 double dx, double dy, double dz, double speed) {
+        String payload = net.minecraft.core.particles.ParticleTypes.CODEC.encodeStart(
+                net.minecraft.resources.RegistryOps.create(com.mojang.serialization.JsonOps.INSTANCE,
+                        registryAccess()), options).getOrThrow().toString();
+        ParticleReceipts.record(recipient, force, x, y, z, count, dx, dy, dz, speed, payload);
+    }
+
     @Override
     public void sendBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags) {
     }

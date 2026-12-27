@@ -54,6 +54,15 @@ public final class LiveProtocol {
     }
 
     static synchronized String call(String request) {
+        ParticleReceipts.begin();
+        try {
+            return ParticleReceipts.finish(dispatch(request));
+        } finally {
+            ParticleReceipts.clear();
+        }
+    }
+
+    private static String dispatch(String request) {
         try {
             String[] lines = request.split("\n");
             String[] head = lines[0].split("\t");
