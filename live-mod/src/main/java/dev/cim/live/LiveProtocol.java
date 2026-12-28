@@ -140,6 +140,50 @@ public final class LiveProtocol {
             }
             UUID id = UUID.fromString(head[1]);
             return switch (head[0]) {
+                case "mine-progress" -> {
+                    // Query the actual registered state and native player/tool.
+                    // No writes, attacks, or loot are performed by this query.
+                    if(head.length!=11)throw new IllegalArgumentException("mine-progress envelope");
+                    var level=LiveMenus.level();
+                    var at=pos(head,4);
+                    var wanted=BlockStates.parse(head[3]);
+                    if(wanted==null||wanted.isAir())yield "gap\tinvalid source state\n";
+                    var stored=level.store().heldStateAt(at);
+                    if(stored!=null&&stored!=wanted)yield "gap\tstate changed in native facade\n";
+                    // Static blocks are not kept by the ticking-BE facade after
+                    // restart. For a plain original Block the persisted native
+                    // state is authoritative and its hardness/attack are the
+                    // base implementation; do not pretend a custom contextual
+                    // block has its world context loaded.
+                    if(stored==null&&wanted.getBlock().getClass()!=net.minecraft.world.level.block.Block.class)
+                        yield "gap\tcontext missing for custom source block\n";
+                    // This slice does not yet execute the native start-attack
+                    // transaction; refuse custom attack overrides rather than
+                    // silently skipping them before mining.
+                    Class<?> owner=wanted.getBlock().getClass();
+                    while(owner!=null){
+                        try{
+                            owner.getDeclaredMethod("attack",
+                                net.minecraft.world.level.block.state.BlockState.class,
+                                net.minecraft.world.level.Level.class,
+                                net.minecraft.core.BlockPos.class,
+                                net.minecraft.world.entity.player.Player.class);
+                            break;
+                        }catch(NoSuchMethodException inherited){owner=owner.getSuperclass();}
+                    }
+                    if(owner!=net.minecraft.world.level.block.state.BlockBehaviour.class)
+                        yield "gap\tcustom or unknown native attack hook\n";
+                    var player=SessionServerPlayer.create(level,new com.mojang.authlib.GameProfile(id,head[2]));
+                    readInventory(player,lines);
+                    player.getInventory().selected=0;
+                    player.setPos(Double.parseDouble(head[7]),Double.parseDouble(head[8]),Double.parseDouble(head[9]));
+                    player.setOnGround(head[10].equals("true"));
+                    float progress=wanted.getDestroyProgress(player,level,at);
+                    if(!Float.isFinite(progress)||progress<0)yield "gap\tinvalid native progress\n";
+                    var hitSound=wanted.getSoundType();
+                    yield "mine-progress\t"+progress+"\t"+wanted.canHarvestBlock(level,at,player)+"\t"
+                            +hitSound.getHitSound().getLocation()+"\t"+hitSound.getVolume()+"\t"+hitSound.getPitch()+"\n";
+                }
                 case "widget-native" -> {
                     SessionServerPlayer player = LiveMenus.session(id, head[2]);
                     readInventory(player, lines);
