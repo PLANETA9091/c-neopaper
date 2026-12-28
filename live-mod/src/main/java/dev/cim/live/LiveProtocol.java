@@ -482,7 +482,9 @@ public final class LiveProtocol {
                     net.minecraft.world.phys.BlockHitResult hit = new net.minecraft.world.phys.BlockHitResult(
                             hitAt, face, pos, false);
                     var store = level.store();
+                    var hulls=NativePlacementObstructions.parse(lines);
                     store.beginPlacement();
+                    level.placementHulls(hulls);
                     java.util.Map<net.minecraft.core.BlockPos, net.minecraft.world.level.block.state.BlockState> writes;
                     // NeoForge's ServerPlayerGameMode.useItemOn order, for a mod block clicked with ANY
                     // held stack (empty included): unless sneaking with a stack in hand, the block's
@@ -512,6 +514,7 @@ public final class LiveProtocol {
                         // S5: the cells around what the action changed recompute their shapes (fence and wall connections)
                         store.updateNeighbourShapes();
                     } finally {
+                        level.clearPlacementHulls();
                         player.setShiftKeyDown(false);
                         if (context != null) {
                             player.setYRot(savedYaw);

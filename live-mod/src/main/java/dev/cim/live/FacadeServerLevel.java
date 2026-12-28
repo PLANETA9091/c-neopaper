@@ -47,6 +47,19 @@ public final class FacadeServerLevel extends ServerLevel {
     private DimensionDataStorage data;
     private FacadeChunkCache chunks;
     private ServerScoreboard scoreboard;
+    private List<NativePlacementObstructions.Hull> placementHulls;
+    void placementHulls(List<NativePlacementObstructions.Hull> hulls) {
+        if(placementHulls!=null)throw new IllegalStateException("nested placement obstruction scope");
+        placementHulls=hulls;
+    }
+    void clearPlacementHulls(){placementHulls=null;}
+    @Override public boolean isUnobstructed(Entity except,net.minecraft.world.phys.shapes.VoxelShape worldShape){
+        // Native BlockItem.canPlace passes null (no excluded entity).
+        // Keep real source entity/vehicle exclusion semantics for non-null calls.
+        if(except==null&&placementHulls!=null&&!NativePlacementObstructions.clear(worldShape,placementHulls))return false;
+        return super.isUnobstructed(except,worldShape);
+    }
+
 
     private FacadeServerLevel() {
         super(null, null, null, null, null, null, null, false, 0L, null, false, null);
