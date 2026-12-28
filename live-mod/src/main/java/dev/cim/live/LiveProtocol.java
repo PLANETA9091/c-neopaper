@@ -117,6 +117,9 @@ public final class LiveProtocol {
             if (head[0].equals("inspect-be")) {
                 return inspectBe(head);
             }
+            if (head[0].equals("door-step")) {
+                return doorStep(head);
+            }
             if (head[0].equals("door-outline")) {
                 var lookup = net.minecraft.core.registries.BuiltInRegistries.BLOCK.asLookup();
                 var state = net.minecraft.commands.arguments.blocks.BlockStateParser
@@ -945,9 +948,15 @@ public final class LiveProtocol {
         if (kept != null) {
             wanted = kept;
         }
+        // An already-adopted sliding-door BE contains its live LerpedFloat.
+        // Rehydrating saved NBT after every accepted state toggle destroys that
+        // unsaved animation value; keep the actual native object if unchanged.
+        var prior=level.getBlockEntity(pos);
+        boolean retainDoor=TICKING.get(pos)!=null&&TICKING.get(pos).equals(head[4])
+                &&level.getBlockState(pos).getBlock()==wanted.getBlock()&&nativeSlidingDoor(prior);
         setPlaced(level, pos, wanted, kept != null);
         for (int i = 1; i < lines.length; i++) {
-            if (lines[i].startsWith("be\t")) {
+            if (lines[i].startsWith("be\t")&&!retainDoor) {
                 loadKept(level, pos, lines[i].substring(3));
             }
         }
@@ -955,6 +964,53 @@ public final class LiveProtocol {
         refreshTickList();
         refreshTickSections();
         return "adopted\t" + TICKING.size() + "\n";
+    }
+
+    private static boolean nativeSlidingDoor(net.minecraft.world.level.block.entity.BlockEntity be){
+        return be!=null&&be.getClass().getName().equals("com.simibubi.create.content.decoration.slidingDoor.SlidingDoorBlockEntity");
+    }
+
+    /** Read or advance the real adopted native renderer-driving block entity.
+     * No invented timer; the original server ticker drives its original chaser.
+     * Geometry and shape come from the original state/level, not guessed boxes. */
+    private static String doorStep(String[] head)throws Exception{
+        if(head.length!=6)return "gap\tdoor-step envelope\n";
+        var pos=pos(head,1);var level=LiveMenus.level();
+        var be=level.getBlockEntity(pos);
+        if(!nativeSlidingDoor(be)||!head[4].equals(TICKING.get(pos)))return "gap\tnative door is not adopted\n";
+        var state=level.getBlockState(pos);
+        if(!state.hasProperty(net.minecraft.world.level.block.DoorBlock.HALF)
+                ||state.getValue(net.minecraft.world.level.block.DoorBlock.HALF)!=net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER)
+            return "gap\tnot native lower door\n";
+        var top=pos.above();var upper=level.getBlockState(top);
+        if(upper.getBlock()!=state.getBlock()||!upper.hasProperty(net.minecraft.world.level.block.DoorBlock.HALF)
+                ||upper.getValue(net.minecraft.world.level.block.DoorBlock.HALF)!=net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER)
+            return "gap\tnative upper door missing\n";
+        if(head[5].equals("1")){
+            level.store().beginPlacement();
+            try{
+                if(!tickAt(level,pos))return "gap\tnative door ticker failed\n";
+                level.store().updateNeighbourShapes();
+            }finally{level.store().endPlacement();}
+        }
+        if(level.getBlockEntity(pos)!=be)return "gap\tnative door entity replaced\n";
+        var animationField=be.getClass().getDeclaredField("animation");animationField.setAccessible(true);
+        Object animation=animationField.get(be);
+        float value=((Number)animation.getClass().getMethod("getValue",float.class).invoke(animation,1f)).floatValue();
+        boolean settled=(Boolean)animation.getClass().getMethod("settled").invoke(animation);
+        if(!Float.isFinite(value)||value<0||value>1)return "gap\tnative chaser invalid\n";
+        var out=new StringBuilder("door-pose\t").append(value).append('\t').append(settled).append('\n');
+        for(var cell:java.util.List.of(pos,top)){
+            var actual=level.getBlockState(cell);
+            out.append("placed\t").append(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(actual.getBlock()))
+                .append('\t').append(cell.getX()).append('\t').append(cell.getY()).append('\t').append(cell.getZ()).append('\t')
+                .append(BlockStates.format(actual)).append('\n');
+            for(var box:actual.getCollisionShape(level,cell).toAabbs())appendBounds(out,"placedbox",box.minX,box.minY,box.minZ,box.maxX,box.maxY,box.maxZ);
+            var outline=actual.getShape(level,cell,net.minecraft.world.phys.shapes.CollisionContext.empty());
+            for(var box:outline.toAabbs())appendBounds(out,"placedselect",box.minX,box.minY,box.minZ,box.maxX,box.maxY,box.maxZ);
+            outline.forAllEdges((x1,y1,z1,x2,y2,z2)->appendBounds(out,"placededge",x1,y1,z1,x2,y2,z2));
+        }
+        return out.toString();
     }
 
     /**
