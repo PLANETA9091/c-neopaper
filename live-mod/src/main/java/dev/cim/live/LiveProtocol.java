@@ -47,6 +47,21 @@ public final class LiveProtocol {
                 .append('\t').append(x2).append('\t').append(y2).append('\t').append(z2).append('\n');
     }
 
+    /** A diagnostic must not fail the real action if an unusual mod class
+     * has inaccessible metadata. The receiver separately checks committed writes. */
+    private static String inheritedBlockPlacement(net.minecraft.world.item.Item item) {
+        if (!(item instanceof net.minecraft.world.item.BlockItem blockItem)) return "-";
+        try {
+            if (item.getClass().getMethod("useOn", net.minecraft.world.item.context.UseOnContext.class)
+                    .getDeclaringClass() != net.minecraft.world.item.BlockItem.class
+                    || item.getClass().getMethod("place", net.minecraft.world.item.context.BlockPlaceContext.class)
+                    .getDeclaringClass() != net.minecraft.world.item.BlockItem.class) return "-";
+            return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(blockItem.getBlock()).toString();
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return "-";
+        }
+    }
+
     /** Publishes the entry point; called once the registries are complete. */
     static void publish() {
         Function<String, String> call = LiveProtocol::call;
@@ -492,6 +507,9 @@ public final class LiveProtocol {
                     // and use (an axe's strip is the item's useOn -> block.getToolModifiedState).
                     boolean sneak = head.length > 8 && head[8].equals("1");
                     boolean blockActed = false;
+                    String useRoute = "none";
+                    net.minecraft.world.InteractionResult useResult = net.minecraft.world.InteractionResult.PASS;
+                    String inheritedPlacedBlock = "-";
                     try {
                         boolean bothEmpty = stack.isEmpty() && player.getOffhandItem().isEmpty();
                         if (modBlock && (!sneak || bothEmpty)) {
@@ -499,16 +517,30 @@ public final class LiveProtocol {
                             var blockResult = clickedState.useItemOn(stack, level, player,
                                     net.minecraft.world.InteractionHand.MAIN_HAND, hit);
                             if (blockResult == net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION) {
-                                blockActed = clickedState.useWithoutItem(level, player, hit).consumesAction();
+                                useResult = clickedState.useWithoutItem(level, player, hit);
+                                useRoute = "block-empty";
+                                blockActed = useResult.consumesAction();
                             } else {
+                                useRoute = "block-item";
+                                useResult = blockResult.result();
                                 blockActed = blockResult.consumesAction();
                             }
                         }
                         if (!blockActed) {
+                            var item = stack.getItem();
                             var result = stack.useOn(new net.minecraft.world.item.context.UseOnContext(
                                     player, net.minecraft.world.InteractionHand.MAIN_HAND, hit));
+                            useRoute = "item-on";
+                            useResult = result;
+                            // Actual 1.21.1 BlockItem.place returns sidedSuccess:
+                            // server CONSUME, source client SUCCESS (predicted swing).
+                            // Do not infer this for overridden mod use/place logic.
+                            if (result == net.minecraft.world.InteractionResult.CONSUME) {
+                                inheritedPlacedBlock = inheritedBlockPlacement(item);
+                            }
                             if (!result.consumesAction() && player.opened() == null) {
-                                stack.use(level, player, net.minecraft.world.InteractionHand.MAIN_HAND);
+                                useRoute = "item-air";
+                                useResult = stack.use(level, player, net.minecraft.world.InteractionHand.MAIN_HAND).getResult();
                             }
                         }
                         // S5: the cells around what the action changed recompute their shapes (fence and wall connections)
@@ -529,6 +561,8 @@ public final class LiveProtocol {
                         writes = store.endPlacement();
                     }
                     StringBuilder out = new StringBuilder(state(player, player.opened()));
+                    out.append("use-result\t").append(useRoute).append('\t').append(useResult.name()).append('\t')
+                            .append(useResult.shouldSwing()).append('\t').append(inheritedPlacedBlock).append('\n');
                     for (var write : writes.entrySet()) {
                         var p = write.getKey();
                         var now = level.getBlockState(p);
