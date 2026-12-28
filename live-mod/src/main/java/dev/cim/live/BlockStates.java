@@ -34,6 +34,21 @@ final class BlockStates {
         return out.toString();
     }
 
+    /** Strict state receipt: ordering is immaterial, but every native property/value
+     * must be present. The general parser's tolerant defaults are not mining proof. */
+    static BlockState parseExact(String text) {
+        BlockState state = parse(text);
+        if (state == null) return null;
+        int open = text.indexOf('[');
+        if (open >= 0) {
+            if (!text.endsWith("]")) return null;
+            var properties = text.substring(open + 1, text.length() - 1).split(",", -1);
+            java.util.Arrays.sort(properties);
+            text = text.substring(0, open + 1) + String.join(",", properties) + "]";
+        }
+        return format(state).equals(text) ? state : null;
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static String valueName(Property property, Object value) {
         return property.getName((Comparable) value);

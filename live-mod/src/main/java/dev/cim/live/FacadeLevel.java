@@ -160,8 +160,24 @@ public final class FacadeLevel extends Level {
         return writes;
     }
 
+    // Scoped, authoritative Paper neighbourhood for a read-only mining query.
+    // Never materialize it in the sparse ticking cache or turn a missing read into air.
+    private java.util.Map<BlockPos, BlockState> miningReads;
+
+    void beginMiningRead(java.util.Map<BlockPos, BlockState> snapshot) {
+        if (miningReads != null) throw new IllegalStateException("nested mining query");
+        miningReads = java.util.Map.copyOf(snapshot);
+    }
+
+    void endMiningRead() { miningReads = null; }
+
     @Override
     public BlockState getBlockState(BlockPos pos) {
+        if (miningReads != null) {
+            BlockState exact = miningReads.get(pos);
+            if (exact == null) throw new IllegalStateException("unmapped mining context at " + pos);
+            return exact;
+        }
         return states.getOrDefault(pos.asLong(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
     }
 
@@ -177,6 +193,7 @@ public final class FacadeLevel extends Level {
 
     @Override
     public boolean setBlock(BlockPos pos, BlockState state, int flags, int recursionLeft) {
+        if (miningReads != null) throw new IllegalStateException("write during mining query");
         long key = pos.asLong();
         BlockState old = getBlockState(pos);
         if (old == state) {
@@ -218,17 +235,27 @@ public final class FacadeLevel extends Level {
 
     @Override
     public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(BlockPos pos) {
+        if (miningReads != null) {
+            BlockState state = getBlockState(pos);
+            if (!state.hasBlockEntity()) return null;
+            var entity = blockEntities.get(pos.asLong());
+            if (entity == null || heldStateAt(pos) != state)
+                throw new IllegalStateException("missing native block entity for mining at " + pos);
+            return entity;
+        }
         return blockEntities.get(pos.asLong());
     }
 
     @Override
     public void setBlockEntity(net.minecraft.world.level.block.entity.BlockEntity blockEntity) {
+        if (miningReads != null) throw new IllegalStateException("block entity write during mining query");
         blockEntity.setLevel(face());
         blockEntities.put(blockEntity.getBlockPos().asLong(), blockEntity);
     }
 
     @Override
     public void removeBlockEntity(BlockPos pos) {
+        if (miningReads != null) throw new IllegalStateException("block entity remove during mining query");
         net.minecraft.world.level.block.entity.BlockEntity gone = blockEntities.remove(pos.asLong());
         if (gone != null) {
             gone.setRemoved();

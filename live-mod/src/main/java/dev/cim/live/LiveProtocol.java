@@ -146,17 +146,25 @@ public final class LiveProtocol {
                     if(head.length!=11)throw new IllegalArgumentException("mine-progress envelope");
                     var level=LiveMenus.level();
                     var at=pos(head,4);
-                    var wanted=BlockStates.parse(head[3]);
+                    var wanted=BlockStates.parseExact(head[3]);
                     if(wanted==null||wanted.isAir())yield "gap\tinvalid source state\n";
                     var stored=level.store().heldStateAt(at);
-                    if(stored!=null&&stored!=wanted)yield "gap\tstate changed in native facade\n";
-                    // Static blocks are not kept by the ticking-BE facade after
-                    // restart. For a plain original Block the persisted native
-                    // state is authoritative and its hardness/attack are the
-                    // base implementation; do not pretend a custom contextual
-                    // block has its world context loaded.
-                    if(stored==null&&wanted.getBlock().getClass()!=net.minecraft.world.level.block.Block.class)
-                        yield "gap\tcontext missing for custom source block\n";
+                    // A ticking block entity remains authoritative while loaded; static blocks
+                    // need not exist in this sparse cache. Paper's exact persisted state is
+                    // authoritative for the read and is never adopted as a ticking block.
+                    if(TICKING.containsKey(at)&&wanted.hasBlockEntity()&&stored!=wanted)yield "gap\tstate changed in native ticking block entity\n";
+                    var snapshot=new java.util.HashMap<net.minecraft.core.BlockPos,net.minecraft.world.level.block.state.BlockState>();
+                    for(var n:Neighbour.parse(lines)){
+                        var cell=new net.minecraft.core.BlockPos(n.x(),n.y(),n.z());
+                        if(Math.abs(cell.getX()-at.getX())>1||Math.abs(cell.getY()-at.getY())>1||Math.abs(cell.getZ()-at.getZ())>1)
+                            yield "gap\tout-of-range mining snapshot\n";
+                        String mapped=Neighbour.layerState(n.state());
+                        var exact=BlockStates.parseExact(mapped);
+                        // Unknown/partially mapped state stays unknown, not invented as air.
+                        if(exact!=null)snapshot.put(cell,exact);
+                    }
+                    if(snapshot.containsKey(at)&&snapshot.get(at)!=wanted)yield "gap\tmining snapshot center changed\n";
+                    snapshot.put(at,wanted);
                     // This slice does not yet execute the native start-attack
                     // transaction; refuse custom attack overrides rather than
                     // silently skipping them before mining.
@@ -178,11 +186,16 @@ public final class LiveProtocol {
                     player.getInventory().selected=0;
                     player.setPos(Double.parseDouble(head[7]),Double.parseDouble(head[8]),Double.parseDouble(head[9]));
                     player.setOnGround(head[10].equals("true"));
-                    float progress=wanted.getDestroyProgress(player,level,at);
-                    if(!Float.isFinite(progress)||progress<0)yield "gap\tinvalid native progress\n";
-                    var hitSound=wanted.getSoundType();
-                    yield "mine-progress\t"+progress+"\t"+wanted.canHarvestBlock(level,at,player)+"\t"
-                            +hitSound.getHitSound().getLocation()+"\t"+hitSound.getVolume()+"\t"+hitSound.getPitch()+"\n";
+                    level.store().beginMiningRead(snapshot);
+                    try {
+                        float progress=wanted.getDestroyProgress(player,level,at);
+                        if(!Float.isFinite(progress)||progress<0)yield "gap\tinvalid native progress\n";
+                        var hitSound=wanted.getSoundType(level,at,player);
+                        yield "mine-progress\t"+progress+"\t"+wanted.canHarvestBlock(level,at,player)+"\t"
+                                +hitSound.getHitSound().getLocation()+"\t"+hitSound.getVolume()+"\t"+hitSound.getPitch()+"\n";
+                    } catch(IllegalStateException missing) {
+                        yield "gap\t"+missing.getMessage()+"\n";
+                    } finally { level.store().endMiningRead(); }
                 }
                 case "widget-native" -> {
                     SessionServerPlayer player = LiveMenus.session(id, head[2]);
@@ -368,13 +381,20 @@ public final class LiveProtocol {
                                 .append('\t').append(net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(now))
                                 .append('\n');
                     }
+                    // Only temporary snapshot cells are disposable. The old cleanup
+                    // erased *all* neighbouring adopted blocks (including live block
+                    // entities), while leaving their entries in TICKING. That made
+                    // successive full-cell mining and neighbouring machines fail.
                     for (var write : breakWrites.entrySet()) {
-                        level.setBlock(write.getKey(), write.getValue(), 3);
+                        var cell = write.getKey();
+                        if(removed && !cell.equals(pos) && (TICKING.containsKey(cell)||BLOCKS.containsValue(cell)))continue;
+                        level.setBlock(cell, write.getValue(), 3);
                     }
                     for (net.minecraft.core.BlockPos seededAt : breakSeeded.keySet()) {
+                        if(seededAt.equals(pos)||TICKING.containsKey(seededAt)||BLOCKS.containsValue(seededAt))continue;
                         level.setBlock(seededAt, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
                     }
-                    level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+                    if(removed||!TICKING.containsKey(pos))level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
                     yield out.toString();
                 }
                 case "use-on" -> {
