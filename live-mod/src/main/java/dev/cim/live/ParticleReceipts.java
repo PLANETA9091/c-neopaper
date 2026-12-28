@@ -46,6 +46,23 @@ final class ParticleReceipts {
         append(state.events, recipient, force, x, y, z, count, dx, dy, dz, speed, payload);
     }
 
+    /** Actual native audiovisual events in the same request envelope. */
+    static void sound(UUID except,String id,String source,double x,double y,double z,float volume,float pitch,long seed){
+        State state=CURRENT.get();if(!state.active)return;
+        state.events.append("sound\t").append(except==null?"*":except).append('\t').append(id).append('\t').append(source)
+            .append('\t').append(x).append('\t').append(y).append('\t').append(z).append('\t').append(volume).append('\t').append(pitch).append('\t').append(seed).append('\n');
+    }
+    static void blockBreak(UUID except,String stateText,String sound,float volume,float pitch,int x,int y,int z){
+        State state=CURRENT.get();if(!state.active)return;
+        state.events.append("block-break\t").append(except==null?"*":except).append('\t').append(stateText).append('\t')
+            .append(sound).append('\t').append(volume).append('\t').append(pitch).append('\t').append(x).append('\t').append(y).append('\t').append(z).append('\n');
+    }
+    static void levelEvent(UUID except,int type,int data,int x,int y,int z){
+        State state=CURRENT.get();if(!state.active)return;
+        state.events.append("level-event\t").append(except==null?"*":except).append('\t').append(type).append('\t').append(data)
+            .append('\t').append(x).append('\t').append(y).append('\t').append(z).append('\n');
+    }
+
     static void append(StringBuilder out, UUID recipient, boolean force, double x, double y, double z,
                        int count, double dx, double dy, double dz, double speed, String payload) {
         out.append("particle\t").append(recipient == null ? "*" : recipient).append('\t')

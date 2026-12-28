@@ -385,15 +385,23 @@ public final class FacadeServerLevel extends ServerLevel {
     @Override
     public void playSeededSound(Player except, double x, double y, double z, Holder<SoundEvent> sound,
                                 SoundSource source, float volume, float pitch, long seed) {
+        ParticleReceipts.sound(except==null?null:except.getUUID(),sound.value().getLocation().toString(),source.name(),x,y,z,volume,pitch,seed);
     }
 
     @Override
     public void playSeededSound(Player except, Entity entity, Holder<SoundEvent> sound, SoundSource source,
                                 float volume, float pitch, long seed) {
+        playSeededSound(except,entity.getX(),entity.getY(),entity.getZ(),sound,source,volume,pitch,seed);
     }
 
     @Override
     public void levelEvent(Player except, int type, BlockPos pos, int data) {
+        var who=except==null?null:except.getUUID();
+        if(type==2001){
+            var state=net.minecraft.world.level.block.Block.stateById(data);
+            var sound=state.getSoundType(this,pos,except);
+            ParticleReceipts.blockBreak(who,state.toString(),sound.getBreakSound().getLocation().toString(),sound.getVolume(),sound.getPitch(),pos.getX(),pos.getY(),pos.getZ());
+        }else ParticleReceipts.levelEvent(who,type,data,pos.getX(),pos.getY(),pos.getZ());
     }
 
     @Override
