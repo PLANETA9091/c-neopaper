@@ -490,12 +490,25 @@ public final class CimPlugin extends JavaPlugin implements Listener {
     // ---- command surface ------------------------------------------------------
 
     @Override
+    public java.util.List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        var gallery=getServer().getCommandMap().getCommand("cim-gallery:cim");
+        var options=new java.util.TreeSet<String>();
+        if(gallery!=null) options.addAll(gallery.tabComplete(sender,alias,args));
+        if(args.length==1&&sender.isOp()&&"worldgen-census".startsWith(args[0])) options.add("worldgen-census");
+        return java.util.List.copyOf(options);
+    }
+
+    @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 1 && args[0].equalsIgnoreCase("worldgen-census")) {
             sender.sendMessage(dev.cim.worldgen.ModWorldgen.censusReport());
             log().info(LOG_PREFIX + "worldgen-census asked: "
                     + dev.cim.worldgen.ModWorldgen.censusReport().replace("\n", " | "));
             return true;
+        }
+        if(args.length>0){
+            var gallery=getServer().getCommandMap().getCommand("cim-gallery:cim");
+            if(gallery!=null)return gallery.execute(sender,label,args);
         }
         for (String line : readStatusLines()) {
             sender.sendMessage(LOG_PREFIX + line);
