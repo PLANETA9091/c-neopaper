@@ -40,6 +40,7 @@ public final class NetWatch {
     private static final String HANDLER_NAME = "cim-net-watch";
 
     private final CimPlugin plugin;
+    private final NativeCarrierAudio carrierAudio;
     private final Map<String, AtomicLong> census = new ConcurrentHashMap<>();
     private final AtomicLong total = new AtomicLong();
     private final AtomicLong postEffects = new AtomicLong();
@@ -49,6 +50,7 @@ public final class NetWatch {
 
     public NetWatch(CimPlugin plugin) {
         this.plugin = plugin;
+        this.carrierAudio = NativeCarrierAudio.start(plugin);
     }
 
     /** Enable the payload-level modded scan (used by the M4 net leg). */
@@ -107,10 +109,12 @@ public final class NetWatch {
                 return;
             }
             if (channel.pipeline().get(HANDLER_NAME) != null) {
+                if(carrierAudio!=null)System.setProperty("cim.nativeCarrierAudio.channel."+player.getUniqueId(),"ready");
                 return;
             }
             channel.pipeline().addBefore("packet_handler", HANDLER_NAME,
-                    new OutboundWatch(player.getName()));
+                    new OutboundWatch(player.getName(),player.getUniqueId()));
+            if(carrierAudio!=null)System.setProperty("cim.nativeCarrierAudio.channel."+player.getUniqueId(),"ready");
             plugin.getLogger().info(CimPlugin.LOG_PREFIX + "net watch attached: "
                     + player.getName() + " channel=" + channel.id());
         } catch (Throwable t) {
@@ -120,6 +124,7 @@ public final class NetWatch {
     }
 
     public void detach(Player player) {
+        System.clearProperty("cim.nativeCarrierAudio.channel."+player.getUniqueId());
         try {
             Object serverPlayer = player.getClass().getMethod("getHandle").invoke(player);
             Channel channel = channelOf(serverPlayer);
@@ -162,8 +167,10 @@ public final class NetWatch {
 
         private final String player;
 
-        OutboundWatch(String player) {
+        private final java.util.UUID playerId;
+        OutboundWatch(String player,java.util.UUID playerId) {
             this.player = player;
+            this.playerId=playerId;
         }
 
         @Override
@@ -210,6 +217,10 @@ public final class NetWatch {
                 // the watcher must NEVER break the pipeline
                 plugin.getLogger().warning(CimPlugin.LOG_PREFIX
                         + "net watch inspect failed: " + t);
+            }
+            if(carrierAudio!=null){
+                try{msg=carrierAudio.rewrite(playerId,msg);}
+                catch(Exception unsupported){plugin.getLogger().warning("[cim-carrier-audio] packet rewrite refused: "+unsupported);}
             }
             super.write(ctx, msg, promise);
         }
