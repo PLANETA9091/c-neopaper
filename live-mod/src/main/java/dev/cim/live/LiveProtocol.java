@@ -474,6 +474,9 @@ public final class LiveProtocol {
                                     .append('\t').append(box.minZ).append('\t').append(box.maxX)
                                     .append('\t').append(box.maxY).append('\t').append(box.maxZ).append('\n');
                         }
+                        var outline=now.getShape(level,p,net.minecraft.world.phys.shapes.CollisionContext.of(player));
+                        for(var box:outline.toAabbs())appendBounds(out,"placedselect",box.minX,box.minY,box.minZ,box.maxX,box.maxY,box.maxZ);
+                        outline.forAllEdges((x1,y1,z1,x2,y2,z2)->appendBounds(out,"placededge",x1,y1,z1,x2,y2,z2));
                         var be = level.getBlockEntity(p);
                         if (be != null) {
                             out.append("placedbe\t").append(be.saveWithFullMetadata(level.registryAccess())).append('\n');
