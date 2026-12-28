@@ -206,7 +206,7 @@ public final class LiveProtocol {
                     player.setOnGround(head[10].equals("true"));
                     level.store().beginMiningRead(snapshot);
                     try {
-                        float progress=wanted.getDestroyProgress(player,level,at);
+                        float progress=NativeMiningProgress.transport(wanted.getDestroyProgress(player,level,at));
                         if(!Float.isFinite(progress)||progress<0)yield "gap\tinvalid native progress\n";
                         var hitSound=wanted.getSoundType(level,at,player);
                         yield "mine-progress\t"+progress+"\t"+wanted.canHarvestBlock(level,at,player)+"\t"
