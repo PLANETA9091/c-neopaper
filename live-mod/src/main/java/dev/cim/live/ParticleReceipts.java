@@ -57,6 +57,12 @@ final class ParticleReceipts {
         state.events.append("block-break\t").append(except==null?"*":except).append('\t').append(stateText).append('\t')
             .append(sound).append('\t').append(volume).append('\t').append(pitch).append('\t').append(x).append('\t').append(y).append('\t').append(z).append('\n');
     }
+    /** Actual native state and shape at the break event. A source-world shape failure
+     * is a visual gap and must not cancel an otherwise valid block transaction. */
+    static void blockDebris(String payload){
+        State state=CURRENT.get();if(!state.active)return;
+        state.events.append("block-debris\t").append(payload).append('\n');
+    }
     static void levelEvent(UUID except,int type,int data,int x,int y,int z){
         State state=CURRENT.get();if(!state.active)return;
         state.events.append("level-event\t").append(except==null?"*":except).append('\t').append(type).append('\t').append(data)

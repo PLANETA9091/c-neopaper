@@ -401,6 +401,20 @@ public final class FacadeServerLevel extends ServerLevel {
             var state=net.minecraft.world.level.block.Block.stateById(data);
             var sound=state.getSoundType(this,pos,except);
             ParticleReceipts.blockBreak(who,state.toString(),sound.getBreakSound().getLocation().toString(),sound.getVolume(),sound.getPitch(),pos.getX(),pos.getY(),pos.getZ());
+            var debris=new com.google.gson.JsonObject();
+            debris.addProperty("state",net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(state));
+            debris.addProperty("x",pos.getX());debris.addProperty("y",pos.getY());debris.addProperty("z",pos.getZ());
+            try{
+                debris.addProperty("spawns",!state.isAir()&&state.shouldSpawnTerrainParticles());
+                var boxes=new com.google.gson.JsonArray();
+                if(debris.get("spawns").getAsBoolean())state.getShape(this,pos).forAllBoxes((x,y,z,X,Y,Z)->{
+                    var box=new com.google.gson.JsonArray();
+                    for(double coordinate:new double[]{x,y,z,X,Y,Z})box.add(coordinate);
+                    boxes.add(box);
+                });
+                debris.add("boxes",boxes);
+            }catch(RuntimeException shapeFailure){debris.addProperty("gap",shapeFailure.toString());}
+            ParticleReceipts.blockDebris(debris.toString());
         }else ParticleReceipts.levelEvent(who,type,data,pos.getX(),pos.getY(),pos.getZ());
     }
 
