@@ -1341,6 +1341,9 @@ public final class LiveProtocol {
             String[] p = lines[i].split("\t", 3);
             if (p.length == 3 && p[0].equals("inv")) {
                 player.getInventory().setItem(Integer.parseInt(p[1]), decode(p[2]));
+            } else if (p[0].equals("mode")&&p.length==2) {
+                if(!p[1].equals("creative")&&!p[1].equals("survival"))throw new IllegalArgumentException("invalid native game mode");
+                ((SessionServerPlayer.SessionMode)player.gameMode).sync(p[1].equals("creative")?net.minecraft.world.level.GameType.CREATIVE:net.minecraft.world.level.GameType.SURVIVAL);
             }
         }
     }
