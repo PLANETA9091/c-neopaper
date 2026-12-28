@@ -15,7 +15,7 @@ import java.util.List;
 final class NativeMenuSchema {
     private NativeMenuSchema() {}
 
-    static String describe(AbstractContainerMenu menu) throws ReflectiveOperationException {
+    static String describe(AbstractContainerMenu menu,Object playerInventory) throws ReflectiveOperationException {
         if (menu == null) return "none\n";
         MenuType<?> type = menu.getType();
         StringBuilder out = new StringBuilder("menu-layout\t")
@@ -28,6 +28,14 @@ final class NativeMenuSchema {
                 out.append("menu-field\t").append(field.getDeclaringClass().getName().replace('.', '/'))
                         .append('.').append(field.getName()).append('\n');
             }
+        }
+        // Universal identity comes from the actual active native Slot objects.
+        // Presentation coordinate/semantic APIs are optional and separate.
+        for(int i=0;i<menu.slots.size();i++){
+            Slot slot=menu.slots.get(i);if(!slot.isActive())continue;
+            out.append("slot-native\t").append(i).append('\t').append(slot.getContainerSlot())
+                .append('\t').append(slot.container==playerInventory?"player":"menu")
+                .append('\t').append(slot.getClass().getName()).append('\n');
         }
         // Public semantic API shape shared by all menus of this source family.
         // If a menu does not expose it, don't invent a semantic or slot index.

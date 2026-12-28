@@ -720,7 +720,7 @@ public final class LiveProtocol {
                 }
                 case "menu-layout" -> {
                     SessionServerPlayer player = LiveMenus.existingSession(id);
-                    yield NativeMenuSchema.describe(player == null ? null : player.opened())+
+                    yield NativeMenuSchema.describe(player == null ? null : player.opened(),player==null?null:player.getInventory())+
                             (player==null||player.opened()==null?"":"menu-epoch\t"+player.menuEpoch()+"\n");
                 }
                 case "menu-click" -> {
