@@ -16,7 +16,7 @@ import java.util.function.Function;
 public final class NativeLightBridge {
     public static final String KEY="cim.native.light";
     public static final String SAMPLE_VERSION_KEY="cim.native.light.sample.version";
-    private static final int MAGIC=0x43494d42,VERSION=1,MAX_REQUEST=16*1024*1024,MAX_CACHED=8;
+    private static final int MAGIC=0x43494d42,VERSION=1,MAX_REQUEST=16*1024*1024,MAX_CACHED=Math.max(1,Math.min(32,Integer.getInteger("cim.nativeSourceLightingCacheCapacity",8)));
     private static final int FULL=0,DELTA=1,DROP=2,SAMPLE=3;
     private record Key(String world,int x,int z){}
     private record Section(int x,int z,int y,byte[] bytes){}
