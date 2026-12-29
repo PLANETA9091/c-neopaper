@@ -47,10 +47,22 @@ public final class FacadeLevel extends Level {
     private final TickRateManager ticks = new TickRateManager();
     private final RecipeManager recipes;
 
+    private final boolean nativeVisualOnly;
+    private long visualGameTime,visualDayTime;
+    void visualClock(long gameTime,long dayTime){if(!nativeVisualOnly)throw new IllegalStateException("not visual replica");visualGameTime=gameTime;visualDayTime=dayTime;}
+    @Override public long getGameTime(){return nativeVisualOnly?visualGameTime:super.getGameTime();}
+    @Override public long getDayTime(){return nativeVisualOnly?visualDayTime:super.getDayTime();}
     FacadeLevel(RegistryAccess.Frozen access) {
+        this(access,false);
+    }
+
+    /** Separate client-side state replica for original visual callbacks.
+     * Never uses the authoritative facade/session world. */
+    FacadeLevel(RegistryAccess.Frozen access,boolean visualOnly) {
         super(new Data(), Level.OVERWORLD, access,
                 access.registryOrThrow(Registries.DIMENSION_TYPE).getHolderOrThrow(BuiltinDimensionTypes.OVERWORLD),
-                () -> InactiveProfiler.INSTANCE, false, false, 0L, 1_000_000);
+                () -> InactiveProfiler.INSTANCE, visualOnly, false, 0L, 1_000_000);
+        this.nativeVisualOnly=visualOnly;
         this.recipes = new RecipeManager(access);
     }
 
@@ -179,6 +191,38 @@ public final class FacadeLevel extends Level {
             return exact;
         }
         return states.getOrDefault(pos.asLong(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+    }
+
+    void loadVisualSnapshot(java.util.Map<BlockPos,BlockState> exact,
+                            java.util.Map<BlockPos,net.minecraft.world.level.block.entity.BlockEntity> replicas){
+        if(!nativeVisualOnly||miningReads!=null)throw new IllegalStateException("isolated visual snapshot only");
+        for(var e:exact.entrySet())states.put(e.getKey().asLong(),e.getValue());
+        for(var e:replicas.entrySet()){
+            if(!exact.containsKey(e.getKey())||e.getValue().getBlockState()!=exact.get(e.getKey()))throw new IllegalStateException("visual replica mismatch");
+            var entity=e.getValue();entity.setLevel(this);blockEntities.put(e.getKey().asLong(),entity);
+        }
+        beginMiningRead(exact); // strict mapped world reads; all world writes refused
+    }
+
+    private void visualParticle(net.minecraft.core.particles.ParticleOptions options,boolean force,
+                                double x,double y,double z,double dx,double dy,double dz){
+        if(!nativeVisualOnly)return;
+        String payload=net.minecraft.core.particles.ParticleTypes.CODEC.encodeStart(
+            net.minecraft.resources.RegistryOps.create(com.mojang.serialization.JsonOps.INSTANCE,registryAccess()),options).getOrThrow().toString();
+        // Native count=0: one particle at exact coordinates with supplied velocity.
+        ParticleReceipts.record(null,force,x,y,z,0,dx,dy,dz,1,payload);
+    }
+    @Override public void addParticle(net.minecraft.core.particles.ParticleOptions options,double x,double y,double z,double dx,double dy,double dz){
+        visualParticle(options,false,x,y,z,dx,dy,dz);
+    }
+    @Override public void addParticle(net.minecraft.core.particles.ParticleOptions options,boolean force,double x,double y,double z,double dx,double dy,double dz){
+        visualParticle(options,force,x,y,z,dx,dy,dz);
+    }
+    @Override public void addAlwaysVisibleParticle(net.minecraft.core.particles.ParticleOptions options,double x,double y,double z,double dx,double dy,double dz){
+        visualParticle(options,true,x,y,z,dx,dy,dz);
+    }
+    @Override public void addAlwaysVisibleParticle(net.minecraft.core.particles.ParticleOptions options,boolean force,double x,double y,double z,double dx,double dy,double dz){
+        visualParticle(options,force,x,y,z,dx,dy,dz);
     }
 
     /** The state the facade holds at {@code pos}, or null when it holds none there (no air default). */

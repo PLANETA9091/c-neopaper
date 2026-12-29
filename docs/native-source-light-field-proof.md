@@ -41,3 +41,30 @@ snapshots with CIM original state mapping, bound/cache overlapping
 source neighborhoods and revisions, handle source BE context, and
 publish validated source light changes through the native packet lane.
 No guessed unknown state and no whole-world re-solve per tick.
+
+## Binary boundary proof
+
+The opt-in `NativeLightBridge` publishes a bounded in-JVM byte[] request
+seam only on explicit source-server activation. Full source palettes,
+monotone revision deltas and drop requests are validated. Missing or
+stale revisions never return a purported source field. The frontend
+wire implementation in CIM was compiled against the actual target
+environment, then run in the actual separate headless original NeoForge
+server using original captured source-state input. The first field,
+the real torch change (one input section / one source state), and an
+unchanged revision each matched 147,456/147,456 comparable native source
+light cells exactly. Source engine wire update 2.60 ms; unchanged 0.39 ms.
+The stale revision was rejected. No target production integration yet.
+
+## Source-owned visual callbacks
+
+An isolated client-side facade (separate source state, strict reads,
+world writes refused) captures actual original registered particle
+options, not guessed events. Actual dedicated source visual tick test
+correctly reported Create's `shouldTickAnimation()` is stripped by the
+server distribution (NoSuchMethodError); zero particle success claimed.
+A general CPU client-distribution callback worker or verified original
+callback decomposition is required for client-only mod particles.
+Vanilla `Block.animateTick` probe completed for the observed state but
+did not produce the burner BE particle. Normal authoritative facade
+constructor and gameplay protocol remain unchanged.

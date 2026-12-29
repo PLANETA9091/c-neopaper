@@ -12,6 +12,10 @@ public final class CimLiveMod {
         modBus.addListener(this::commonSetup);
         if(System.getProperty("cim.nativeSourceLightProofInput")!=null)
             net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(NativeSourceLightProofDriver::run);
+        if(System.getProperty("cim.nativeVisualTickProofInput")!=null)
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(NativeVisualTickProofDriver::run);
+        if(Boolean.getBoolean("cim.nativeSourceLightBridge"))
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent e)->NativeLightBridge.publish(e.getServer().registryAccess()));
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
