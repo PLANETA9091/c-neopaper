@@ -118,7 +118,7 @@ public final class NativeSourceLightField {
             var palette=new BlockState[n];
             for(int i=0;i<n;i++){
                 String name=in.readUTF();BlockState state=registryCache.get(name);
-                if(state==null){state=BlockStates.parseExact(name);if(state==null)throw new IOException("unmapped original source state "+name);registryCache.put(name,state);}
+                if(state==null){state=BlockStates.parseExact(name);if(state==null){String mapped=NativeSourceStateMapping.exactLayerAlias(name);if(mapped!=null)state=BlockStates.parseExact(mapped);}if(state==null)throw new IOException("unmapped original source state "+name);registryCache.put(name,state);}
                 palette[i]=state;
             }
             var blocks=new BlockState[4096];for(int i=0;i<4096;i++){int id=in.readUnsignedShort();if(id>=n)throw new IOException("source palette index invalid");blocks[i]=palette[id];}
