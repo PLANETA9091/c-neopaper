@@ -61,7 +61,7 @@ final class NativeRenderContextSnapshot {
         // using validated states and NBT, then read the genuine manager's
         // per-cell value; an ordinary emission value is not a substitute.
         var candidates=new ArrayList<>(nativeTags.keySet());candidates.sort(Comparator.comparingInt((BlockPos p)->p.equals(at)?0:1).thenComparingInt(p->p.distManhattan(at)));
-        int auxBudget=8;
+        int auxBudget=3;
         for(var p:candidates){
             if(!exactStates.get(p).hasDynamicLightEmission()||auxBudget--<=0)continue;
             try{
