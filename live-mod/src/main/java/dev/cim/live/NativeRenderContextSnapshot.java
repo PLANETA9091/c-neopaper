@@ -27,6 +27,8 @@ final class NativeRenderContextSnapshot {
         Set<BlockPos> required=new HashSet<>();for(int dx=-2;dx<=2;dx++)for(int dy=-2;dy<=2;dy++)for(int dz=-2;dz<=2;dz++)required.add(at.offset(dx,dy,dz));
         if(!Collections.disjoint(required,ownership.foreign(tracked.keySet(),w)))return "gap\tforeign native cell\n";
         TreeMap<BlockPos,JsonObject> rows=new TreeMap<>(Comparator.comparingInt((BlockPos p)->p.getX()).thenComparingInt(BlockPos::getY).thenComparingInt(BlockPos::getZ));
+        var exactStates=new HashMap<BlockPos,BlockState>();
+        var nativeTags=new HashMap<BlockPos,net.minecraft.nbt.CompoundTag>();
         int total=0;
         for(int i=1;i<lines.length;i++){
             if(lines[i].startsWith("source-world\t"))continue;
@@ -37,7 +39,9 @@ final class NativeRenderContextSnapshot {
             BlockState s=BlockStates.parseExact(Neighbour.layerState(a[4]));
             if(s==null)return "gap\tunknown native state\n";
             if(tracked.containsKey(p)&&level.getBlockState(p)!=s)return "gap\tstale tracked source cell\n";
+            exactStates.put(p,s);
             JsonObject row=new JsonObject();row.add("pos",xyz(p));row.addProperty("state",BlockStateParser.serialize(s));
+            row.addProperty("auxKnown",false);row.addProperty("auxPresent",false);row.add("aux",JsonNull.INSTANCE);
             // Light is only admitted from the independently revision-certified
             // original source field. '-' explicitly records unavailable data.
             for(int j=5;j<7;j++){String key=j==5?"sky":"block";if("-".equals(a[j]))row.add(key,JsonNull.INSTANCE);else row.addProperty(key,bounded(a[j],0,15));}
@@ -45,12 +49,30 @@ final class NativeRenderContextSnapshot {
                 if(!tracked.containsKey(p)||level.getBlockState(p)!=s){row.addProperty("beKnown",false);row.add("be",JsonNull.INSTANCE);rows.put(p,row);continue;}
                 var be=level.getBlockEntity(p);if(be==null||be.getBlockState()!=s){row.addProperty("beKnown",false);row.add("be",JsonNull.INSTANCE);rows.put(p,row);continue;}
                 row.addProperty("beKnown",true);
-                ByteArrayOutputStream buf=new ByteArrayOutputStream();try(var out=new DataOutputStream(buf)){net.minecraft.nbt.NbtIo.write(be.saveWithFullMetadata(level.registryAccess()),out);}
+                var original=be.saveWithFullMetadata(level.registryAccess());nativeTags.put(p,original);
+                ByteArrayOutputStream buf=new ByteArrayOutputStream();try(var out=new DataOutputStream(buf)){net.minecraft.nbt.NbtIo.write(original,out);}
                 byte[] raw=buf.toByteArray();total+=raw.length;if(raw.length==0||raw.length>262144||total>1048576)return "gap\tcontext NBT bound\n";row.addProperty("be",Base64.getEncoder().encodeToString(raw));
             }else {row.addProperty("beKnown",true);row.add("be",JsonNull.INSTANCE);}
             rows.put(p,row);
         }
         if(!rows.keySet().equals(required))return "gap\tincomplete native cells\n";
+        // The global facade deliberately has no native auxiliary manager.
+        // Re-run the exact original dynamic BE's detached native onLoad
+        // using validated states and NBT, then read the genuine manager's
+        // per-cell value; an ordinary emission value is not a substitute.
+        var candidates=new ArrayList<>(nativeTags.keySet());candidates.sort(Comparator.comparingInt((BlockPos p)->p.equals(at)?0:1).thenComparingInt(p->p.distManhattan(at)));
+        int auxBudget=8;
+        for(var p:candidates){
+            if(!exactStates.get(p).hasDynamicLightEmission()||auxBudget--<=0)continue;
+            try{
+                var receipt=NativeDynamicContextReplica.capture(level.registryAccess().freeze(),p,exactStates,nativeTags.get(p));
+                var manager=new net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager(null);
+                if(receipt.nativeAuxiliary()!=null)manager.deserializeNBT(level.registryAccess(),receipt.nativeAuxiliary().copy());
+                int v=manager.getLightAt(p);if(v<0||v>15)continue;
+                JsonObject row=rows.get(p);row.addProperty("auxKnown",true);row.addProperty("auxPresent",true);row.addProperty("aux",v);
+            }catch(Exception|LinkageError unavailable){/* Original auxiliary read stays explicitly unknown. */}
+        }
+
         JsonObject out=new JsonObject();out.addProperty("schema",SCHEMA);out.addProperty("world",w.toString());out.addProperty("dimension",h[5]);out.addProperty("request",nonce.toString());out.addProperty("revision",rev);out.addProperty("expires",expiry);out.add("pos",xyz(at));out.addProperty("state",rows.get(at).get("state").getAsString());out.addProperty("minY",-64);out.addProperty("height",384);
         JsonArray cells=new JsonArray();rows.values().forEach(cells::add);out.add("cells",cells);return out.toString();
     }
