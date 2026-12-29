@@ -77,6 +77,31 @@ final class NativeDynamicEmissionProofDriver {
                             Object copiedMaterial=material.invoke(restored);
                             if(!Objects.equals(liveMaterial,copiedMaterial)||live!=replay||originalAux.getLightAt(pos)!=detachedAux.getLightAt(pos))throw new IllegalStateException("native material/emission replay mismatch material="+liveMaterial+"→"+copiedMaterial+" light="+live+"→"+replay+" aux="+originalAux.getLightAt(pos)+"→"+detachedAux.getLightAt(pos)+" nbt="+exact);
                             var sample=new LinkedHashMap<String,Object>();sample.put("material",BlockStateParser.serialize((BlockState)liveMaterial));sample.put("preLoadEmission",beforeLoad);sample.put("liveEmission",live);sample.put("restoredEmission",replay);sample.put("nbt",exact.toString());sample.put("nativeAuxNbt",auxTag==null?null:auxTag.toString());sample.put("nativeAuxLevel",originalAux.getLightAt(pos));sample.put("originalType",be.getType().toString());sample.put("loadMode",loadMode);
+                            if(Boolean.getBoolean("cim.nativeDynamicReplicaProof")){
+                                var known=new LinkedHashMap<BlockPos,BlockState>();
+                                for(int dz=-1;dz<=1;dz++)for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
+                                    var p=pos.offset(dx,dy,dz);known.put(p,world.getBlockState(p));
+                                }
+                                var receipt=NativeDynamicContextReplica.capture(world.registryAccess().freeze(),pos,known,exact);
+                                if(receipt.emission()!=live||!Objects.equals(receipt.nativeAuxiliary(),auxTag)||!receipt.exactEntity().equals(exact))throw new IllegalStateException("detached original lifecycle diff");
+                                sample.put("strictReplicaEmission",receipt.emission());sample.put("strictReplicaAuxiliaryExact",true);
+                                if(Boolean.getBoolean("cim.nativeDynamicActionWireProof")){
+                                    UUID actionWorld=UUID.nameUUIDFromBytes(world.dimension().location().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                    UUID actionNonce=UUID.randomUUID();
+                                    String[] head=new String[19];head[17]=actionWorld.toString();head[18]=actionNonce.toString();
+                                    var action=NativeDynamicActionObservation.request(head);
+                                    String record=NativeDynamicActionObservation.capture(action,world.registryAccess().freeze(),pos,known,exact);
+                                    String[] fields=record.split("\\t",-1);
+                                    if(fields.length!=10||!fields[0].equals("native-dynamic-context")||!fields[1].equals(head[17])||!fields[2].equals(head[18])||
+                                        Integer.parseInt(fields[3])!=pos.getX()||Integer.parseInt(fields[4])!=pos.getY()||Integer.parseInt(fields[5])!=pos.getZ()||
+                                        !fields[6].equals(BlockStateParser.serialize(state))||Integer.parseInt(fields[7])!=live||
+                                        !exact.equals(readActionTag(fields[8])))throw new IllegalStateException("original action envelope mismatch");
+                                    if(auxTag==null?!fields[9].equals("-"):!auxTag.equals(readActionTag(fields[9]).getList("auxiliary",net.minecraft.nbt.Tag.TAG_COMPOUND)))throw new IllegalStateException("original action auxiliary lost");
+                                    head[18]="invalid";if(NativeDynamicActionObservation.request(head)!=null||NativeDynamicActionObservation.request(new String[17])!=null)throw new IllegalStateException("unbound legacy request accepted");
+                                    sample.put("nativeActionEnvelopeExact",true);
+                                }
+
+                            }
                             if(Boolean.getBoolean("cim.nativeDynamicLightFieldProof")){
                                 var field=field(world,pos,state,exact,auxTag,true);
                                 int[] center=field.sample(pos.getX(),pos.getY(),pos.getZ());
@@ -133,6 +158,12 @@ final class NativeDynamicEmissionProofDriver {
     }
     private static void header(java.io.DataOutputStream d,NativeSourceLightField.Input input,int op,long rev,long prior)throws java.io.IOException{
         d.writeInt(0x43494d42);d.writeInt(1);d.writeByte(op);d.writeUTF("native-dynamic-source-qa");d.writeInt(input.centerX());d.writeInt(input.centerZ());d.writeLong(rev);d.writeLong(prior);d.writeInt(input.minY());d.writeInt(input.height());d.writeBoolean(input.skylight());
+    }
+    private static net.minecraft.nbt.CompoundTag readActionTag(String b64)throws java.io.IOException{
+        try(var d=new java.io.DataInputStream(new java.io.ByteArrayInputStream(Base64.getDecoder().decode(b64)))){
+            var tag=net.minecraft.nbt.NbtIo.read(d,net.minecraft.nbt.NbtAccounter.create(2*1024*1024));
+            if(d.read()!=-1)throw new java.io.IOException("unexpected action NBT tail");return tag;
+        }
     }
     private static void tag(java.io.DataOutputStream out,net.minecraft.nbt.CompoundTag nbt)throws java.io.IOException{
         var raw=new java.io.ByteArrayOutputStream();try(var d=new java.io.DataOutputStream(raw)){net.minecraft.nbt.NbtIo.write(nbt,d);}

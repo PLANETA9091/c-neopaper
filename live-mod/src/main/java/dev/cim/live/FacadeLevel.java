@@ -204,6 +204,26 @@ public final class FacadeLevel extends Level {
         beginMiningRead(exact); // strict mapped world reads; all world writes refused
     }
 
+    /**
+     * Detached native load-lifecycle replica. Unlike the singleton gameplay
+     * store this is a brand-new server-shaped level, with exact supplied
+     * neighbourhood reads and no write access. Only the original BE is loaded
+     * at its original state and position. Its original auxiliary-light update
+     * can target the isolated native LevelChunk manager.
+     */
+    void loadDynamicSnapshot(java.util.Map<BlockPos,BlockState> exact,
+                             java.util.Map<BlockPos,net.minecraft.world.level.block.entity.BlockEntity> replicas){
+        if(nativeVisualOnly||front==null||miningReads!=null||!states.isEmpty()||!blockEntities.isEmpty())
+            throw new IllegalStateException("fresh detached source dynamic snapshot only");
+        for(var e:exact.entrySet())states.put(e.getKey().asLong(),e.getValue());
+        for(var e:replicas.entrySet()){
+            if(!exact.containsKey(e.getKey())||e.getValue().getBlockState()!=exact.get(e.getKey())||!e.getKey().equals(e.getValue().getBlockPos()))
+                throw new IllegalStateException("dynamic source replica mismatch");
+            var entity=e.getValue();entity.setLevel(face());blockEntities.put(e.getKey().asLong(),entity);
+        }
+        beginMiningRead(exact);
+    }
+
     private void visualParticle(net.minecraft.core.particles.ParticleOptions options,boolean force,
                                 double x,double y,double z,double dx,double dy,double dz){
         if(!nativeVisualOnly)return;
