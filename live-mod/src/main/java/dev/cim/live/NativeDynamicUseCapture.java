@@ -39,7 +39,9 @@ final class NativeDynamicUseCapture {
             for(var line:lines)if(line.startsWith("clickbe\t")){
                 if(tag!=null)return null;tag=TagParser.parseTag(line.substring(8));
             }
-            if(tag==null||!tag.contains("id")||!tag.contains("x")||!tag.contains("y")||!tag.contains("z"))return null;
+            if(tag==null)return null;
+            boolean any=tag.contains("id")||tag.contains("x")||tag.contains("y")||tag.contains("z");
+            if(any&&!(tag.contains("id")&&tag.contains("x")&&tag.contains("y")&&tag.contains("z")))return null;
         }
         return new NativeDynamicUseCapture(binding,states,clicked,tag);
     }
@@ -49,7 +51,9 @@ final class NativeDynamicUseCapture {
         }
         if(kept!=null){
             var original=level.getBlockEntity(clicked);
-            if(original==null||!kept.equals(original.saveWithFullMetadata(level.registryAccess())))return false;
+            if(original==null)return false;
+            CompoundTag actual=kept.contains("id")?original.saveWithFullMetadata(level.registryAccess()):original.saveWithoutMetadata(level.registryAccess());
+            if(!kept.equals(actual))return false;
         }
         return true;
     }

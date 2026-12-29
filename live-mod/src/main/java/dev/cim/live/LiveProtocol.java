@@ -1051,6 +1051,33 @@ public final class LiveProtocol {
                 }
             }catch(Exception|LinkageError refused){/* Optional visual receipt never rejects actual adoption. */}
         }
+        // The adopted original entity was restored from Paper's saved NBT.
+        // A newly accepted startup nonce and 27 actual source neighbours
+        // permit the same isolated native onLoad proof as a live action.
+        // No guessed air/aux fields; foreign world or missing read refuses.
+        if(actionWorldOwnership()&&actionWorld!=null&&Boolean.getBoolean("cim.nativePersistedDynamicContext")){
+            try{
+                UUID nonce=null;
+                for(String line:lines)if(line.startsWith("native-dynamic-adopt\t")){
+                    if(nonce!=null)throw new IllegalArgumentException("duplicate adoption nonce");
+                    nonce=UUID.fromString(line.substring("native-dynamic-adopt\t".length()));
+                }
+                var entity=level.getBlockEntity(pos);var actualState=level.getBlockState(pos);
+                if(nonce!=null&&entity!=null&&actualState.hasDynamicLightEmission()&&ACTION_WORLD_OWNERS.mayAdopt(pos,actionWorld,true)){
+                    var required=new java.util.HashSet<net.minecraft.core.BlockPos>();
+                    for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++)required.add(pos.offset(dx,dy,dz));
+                    var exact=new java.util.HashMap<net.minecraft.core.BlockPos,net.minecraft.world.level.block.state.BlockState>();
+                    var foreign=ACTION_WORLD_OWNERS.foreign(TICKING.keySet(),actionWorld);
+                    if(!java.util.Collections.disjoint(required,foreign))throw new IllegalArgumentException("foreign adoption neighbor");
+                    for(var n:Neighbour.parse(lines)){
+                        var at=new net.minecraft.core.BlockPos(n.x(),n.y(),n.z());var mapped=Neighbour.layerState(n.state());var state=BlockStates.parseExact(mapped);
+                        if(state==null||!required.contains(at)||exact.putIfAbsent(at,state)!=null)throw new IllegalArgumentException("incomplete adoption neighbor");
+                    }
+                    if(!required.equals(exact.keySet())||exact.get(pos)!=actualState)throw new IllegalArgumentException("incomplete original adoption snapshot");
+                    reply+=NativeDynamicActionObservation.capture(new NativeDynamicActionObservation.Request(actionWorld,nonce),level.registryAccess().freeze(),pos,exact,entity.saveWithFullMetadata(level.registryAccess()))+"\n";
+                }
+            }catch(Exception|LinkageError refused){/* Optional original detached source snapshot failed closed. */}
+        }
         return reply;
     }
 
