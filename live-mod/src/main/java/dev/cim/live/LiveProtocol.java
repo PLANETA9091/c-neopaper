@@ -1036,7 +1036,22 @@ public final class LiveProtocol {
         ACTION_WORLD_OWNERS.adopted(pos,actionWorld);
         refreshTickList();
         refreshTickSections();
-        return "adopted\t" + TICKING.size() + "\n";
+        String reply="adopted\t" + TICKING.size() + "\n";
+        // Optional source-data receipt for a verified native visual catalog.
+        // Query actual adopted BE with the exact world ownership; never guess
+        // a material from a registry block name or a rendered texture.
+        if(actionWorldOwnership()&&actionWorld!=null&&java.util.Arrays.asList(lines).contains("native-visual-context\t1")){
+            try{
+                var be=level.getBlockEntity(pos);
+                if(be!=null&&ACTION_WORLD_OWNERS.mayAdopt(pos,actionWorld,true)){
+                    var nativeBytes=new java.io.ByteArrayOutputStream();
+                    try(var out=new java.io.DataOutputStream(nativeBytes)){net.minecraft.nbt.NbtIo.write(be.saveWithFullMetadata(level.registryAccess()),out);}
+                    var raw=nativeBytes.toByteArray();
+                    if(raw.length>0&&raw.length<=262144)reply+="native-visual-entity\t"+actionWorld+"\t"+pos.getX()+"\t"+pos.getY()+"\t"+pos.getZ()+"\t"+net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(level.getBlockState(pos))+"\t"+java.util.Base64.getEncoder().encodeToString(raw)+"\n";
+                }
+            }catch(Exception|LinkageError refused){/* Optional visual receipt never rejects actual adoption. */}
+        }
+        return reply;
     }
 
     private static boolean nativeSlidingDoor(net.minecraft.world.level.block.entity.BlockEntity be){
