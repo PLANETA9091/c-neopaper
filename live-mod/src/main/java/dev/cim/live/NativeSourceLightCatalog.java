@@ -25,6 +25,16 @@ final class NativeSourceLightCatalog {
                         try{
                             boolean varied=state.hasDynamicLightEmission();row.put("dynamicEmission",varied);
                             row.put("blockEntity",state.hasBlockEntity());row.put("canOcclude",state.canOcclude());
+                            if(Boolean.getBoolean("cim.nativeSourceOcclusionCatalog")){
+                                try{
+                                    var level=net.minecraft.world.level.EmptyBlockGetter.INSTANCE;var pos=net.minecraft.core.BlockPos.ZERO;
+                                    var profile=new LinkedHashMap<String,Object>();profile.put("dynamicShape",block.hasDynamicShape());
+                                    var occ=state.getOcclusionShape(level,pos);
+                                    profile.put("solidRender",state.isSolidRender(level,pos));profile.put("fullOcclusion",!net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(occ,net.minecraft.world.phys.shapes.Shapes.block(),net.minecraft.world.phys.shapes.BooleanOp.NOT_SAME));
+                                    profile.put("collisionFull",state.isCollisionShapeFullBlock(level,pos));profile.put("shade",state.getShadeBrightness(level,pos));profile.put("shapeForLight",state.useShapeForLightOcclusion());profile.put("viewBlocking",state.isViewBlocking(level,pos));profile.put("lightBlock",state.getLightBlock(level,pos));
+                                    profile.put("status",block.hasDynamicShape()||state.hasBlockEntity()||varied?"neutral-context-only":"static-neutral-context");row.put("occlusionProfile",profile);
+                                }catch(Exception|LinkageError gap){row.put("occlusionProfile",Map.of("status","native-gap","gap",gap.toString()));}
+                            }
                             if(varied){dynamic++;row.put("status","world-context-required");}
                             else{int emission=state.getLightEmission();if(emission<0||emission>15)throw new IllegalStateException("source emission out of bounds");row.put("staticEmission",emission);if(emission>0)emissive++;row.put("status","static-source-state");}
                         }catch(Exception|LinkageError failure){gaps++;row.put("status","source-gap");row.put("gap",failure.toString());}
