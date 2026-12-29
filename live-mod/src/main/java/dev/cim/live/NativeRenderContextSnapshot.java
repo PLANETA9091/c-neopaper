@@ -42,11 +42,12 @@ final class NativeRenderContextSnapshot {
             // original source field. '-' explicitly records unavailable data.
             for(int j=5;j<7;j++){String key=j==5?"sky":"block";if("-".equals(a[j]))row.add(key,JsonNull.INSTANCE);else row.addProperty(key,bounded(a[j],0,15));}
             if(s.hasBlockEntity()){
-                if(!tracked.containsKey(p)||level.getBlockState(p)!=s)return "gap\tunowned original block entity\n";
-                var be=level.getBlockEntity(p);if(be==null||be.getBlockState()!=s)return "gap\tmissing original block entity\n";
+                if(!tracked.containsKey(p)||level.getBlockState(p)!=s){row.addProperty("beKnown",false);row.add("be",JsonNull.INSTANCE);rows.put(p,row);continue;}
+                var be=level.getBlockEntity(p);if(be==null||be.getBlockState()!=s){row.addProperty("beKnown",false);row.add("be",JsonNull.INSTANCE);rows.put(p,row);continue;}
+                row.addProperty("beKnown",true);
                 ByteArrayOutputStream buf=new ByteArrayOutputStream();try(var out=new DataOutputStream(buf)){net.minecraft.nbt.NbtIo.write(be.saveWithFullMetadata(level.registryAccess()),out);}
                 byte[] raw=buf.toByteArray();total+=raw.length;if(raw.length==0||raw.length>262144||total>1048576)return "gap\tcontext NBT bound\n";row.addProperty("be",Base64.getEncoder().encodeToString(raw));
-            }else row.add("be",JsonNull.INSTANCE);
+            }else {row.addProperty("beKnown",true);row.add("be",JsonNull.INSTANCE);}
             rows.put(p,row);
         }
         if(!rows.keySet().equals(required))return "gap\tincomplete native cells\n";
