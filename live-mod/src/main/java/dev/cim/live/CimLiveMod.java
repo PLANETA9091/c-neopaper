@@ -22,6 +22,7 @@ public final class CimLiveMod {
         // Paper drives sessions through this from now on; registries are complete here.
         LiveProtocol.publish();
         if(Boolean.getBoolean("cim.nativeSourceLightBridge")) NativeLightBridge.publishDeferred();
+        NativeSourceLightCatalog.run(System.getProperty("cim.nativeSourceLightCatalogOutput"));
         // Chunk decoration has its own entry and lock: a new chunk never waits for the main thread's tick.
         Worldgen.publish();
         String item = System.getenv("CIM_LIVE_SELFTEST");

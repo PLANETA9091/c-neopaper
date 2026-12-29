@@ -134,6 +134,16 @@ public final class NativeSourceLightField {
                 layers(engine,shape,LightLayer.SKY),layers(engine,shape,LightLayer.BLOCK),updates,(System.nanoTime()-start)/1e6,changed,mode);
         }
         private record SectionChange(ProtoChunk chunk,int index,BlockState[] next){}
+        /** Actual native listener values, including implicit sky/absent DataLayers.
+         * Only the certified center column is readable; no substituted air/light. */
+        public synchronized int[] sample(int x,int y,int z)throws IOException{
+            if(unusable||x>>4!=shape.centerX||z>>4!=shape.centerZ||y<shape.minY||y>=shape.minY+shape.height)
+                throw new IOException("source sample outside current certified center field");
+            var p=new BlockPos(x,y,z);
+            int b=engine.getLayerListener(LightLayer.BLOCK).getLightValue(p),s=engine.getLayerListener(LightLayer.SKY).getLightValue(p);
+            if(b<0||b>15||s<0||s>15)throw new IOException("native light sample range");
+            return new int[]{b,s,world.getBlockState(p).canOcclude()?1:0};
+        }
         public synchronized Result apply(Input input)throws IOException{
             if(unusable)throw new IOException("source light field invalidated");
             validate(input);

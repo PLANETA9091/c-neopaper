@@ -15,8 +15,9 @@ import java.util.function.Function;
  */
 public final class NativeLightBridge {
     public static final String KEY="cim.native.light";
+    public static final String SAMPLE_VERSION_KEY="cim.native.light.sample.version";
     private static final int MAGIC=0x43494d42,VERSION=1,MAX_REQUEST=16*1024*1024,MAX_CACHED=8;
-    private static final int FULL=0,DELTA=1,DROP=2;
+    private static final int FULL=0,DELTA=1,DROP=2,SAMPLE=3;
     private record Key(String world,int x,int z){}
     private record Section(int x,int z,int y,byte[] bytes){}
     private record Field(long revision,NativeSourceLightField.Input input,NativeSourceLightField.Session session,NativeSourceLightField.Result previous){}
@@ -26,10 +27,12 @@ public final class NativeLightBridge {
     public static void publish(RegistryAccess registry){
         var bridge=new NativeLightBridge(registry);
         System.getProperties().put(KEY,(Function<byte[],byte[]>)bridge::call);
+        System.setProperty(SAMPLE_VERSION_KEY,"1");
     }
     /** Embedded runtime may initialise source server lifecycle after common setup.
      * Install the opt-in seam now, but resolve the true registry only after the actual source is ready. */
     public static void publishDeferred(){
+        System.setProperty(SAMPLE_VERSION_KEY,"1");
         System.getProperties().putIfAbsent(KEY,new Function<byte[],byte[]>() {
             private NativeLightBridge delegate;
             @Override public synchronized byte[] apply(byte[] request){
@@ -59,11 +62,11 @@ public final class NativeLightBridge {
         }catch(IOException impossible){throw new UncheckedIOException(impossible);}
     }
     public synchronized byte[] call(byte[] request){
-        long revision=-1;Key key=null;
+        long revision=-1;Key key=null;int operation=-1;
         if(request==null||request.length>MAX_REQUEST)return fail(revision,"bounded source request");
         try(var d=new DataInputStream(new ByteArrayInputStream(request))){
             if(d.readInt()!=MAGIC||d.readInt()!=VERSION)throw new IOException("source light protocol mismatch");
-            int op=d.readUnsignedByte();String world=d.readUTF();int x=d.readInt(),z=d.readInt();
+            int op=d.readUnsignedByte();operation=op;String world=d.readUTF();int x=d.readInt(),z=d.readInt();
             if(world.isBlank()||world.length()>128)throw new IOException("invalid opaque world key");key=new Key(world,x,z);
             revision=d.readLong();long prior=d.readLong();
             if(revision<0)throw new IOException("invalid state revision");
@@ -71,6 +74,17 @@ public final class NativeLightBridge {
             int minY=d.readInt(),height=d.readInt();boolean sky=d.readBoolean();
             if(height<16||height>1024||height%16!=0||minY%16!=0)throw new IOException("invalid source dimension");
             Field old=cache.get(key);
+            if(op==SAMPLE){
+                // Read-only, revision-bound actual native getter (including implicit sky).
+                if(old==null||old.revision!=revision||prior!=revision||minY!=old.input.minY()||height!=old.input.height()||sky!=old.input.skylight())throw new IOException("stale source light sample");
+                int count=d.readInt();if(count<0||count>65536)throw new IOException("invalid source sample count");
+                var out=new ByteArrayOutputStream();try(var writer=new DataOutputStream(out)){
+                    writer.writeInt(MAGIC);writer.writeInt(VERSION);writer.writeByte(1);writer.writeLong(revision);writer.writeInt(count);
+                    for(int i=0;i<count;i++){int[] row=old.session.sample(d.readInt(),d.readInt(),d.readInt());for(int v:row)writer.writeByte(v);}
+                    eof(d);
+                }return out.toByteArray();
+            }
+
             if(op==FULL){
                 if(old!=null&&revision<=old.revision)throw new IOException("stale full state revision");
                 int columns=d.readInt();if(columns!=9)throw new IOException("complete source boundary required");
@@ -118,7 +132,7 @@ public final class NativeLightBridge {
         }catch(Exception|LinkageError gap){
             // A failed solve, version mismatch or partial revision must not
             // accidentally permit newer updates atop stale light.
-            if(key!=null)cache.remove(key);
+            if(key!=null&&operation!=SAMPLE)cache.remove(key); // readonly sample failure does not invalidate current light
             return fail(revision,gap.toString());
         }
     }
