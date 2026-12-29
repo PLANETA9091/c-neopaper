@@ -222,6 +222,18 @@ public final class NetWatch {
                 try{msg=carrierAudio.rewrite(playerId,msg);}
                 catch(Exception unsupported){plugin.getLogger().warning("[cim-carrier-audio] packet rewrite refused: "+unsupported);}
             }
+            // Optional exact-source light-only authority. The supplier owns an immutable,
+            // revision-checked source field; the netty hook reads no live world state.
+            if(Boolean.getBoolean("cim.nativeSourceLightingRewriteTrial")&&msg.getClass().getSimpleName().equals("ClientboundLightUpdatePacket")){
+                Object entry=System.getProperties().get("cim.native.light.authority");
+                if(entry instanceof java.util.function.Function<?,?> function){
+                    try{
+                        @SuppressWarnings("unchecked") var rewrite=(java.util.function.Function<Object[],Object>)function;
+                        Object changed=rewrite.apply(new Object[]{playerId,msg});
+                        if(changed!=null&&changed.getClass()==msg.getClass())msg=changed;
+                    }catch(Exception|LinkageError failure){plugin.getLogger().warning("[cim-light] outgoing authority refused: "+failure);}
+                }
+            }
             super.write(ctx, msg, promise);
         }
 
