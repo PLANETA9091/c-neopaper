@@ -452,6 +452,14 @@ public final class LiveProtocol {
                             seeded.put(new net.minecraft.core.BlockPos(n.x(), n.y(), n.z()), real);
                         }
                     }
+                    NativeDynamicUseCapture dynamicCapture=null;
+                    if(Boolean.getBoolean("cim.nativeDynamicActionObservation")){
+                        try{
+                            var foreign=new java.util.HashSet<>(TICKING.keySet());
+                            for(var entry:BLOCKS.entrySet())if(!entry.getKey().equals(id))foreign.add(entry.getValue());
+                            dynamicCapture=NativeDynamicUseCapture.begin(head,lines,pos,into,seeded,foreign);
+                        }catch(Exception|LinkageError refused){/* Optional original context gap; leave normal use unchanged. */}
+                    }
                     for (var seed : seeded.entrySet()) {
                         if (!TICKING.containsKey(seed.getKey())) level.setBlock(seed.getKey(), seed.getValue(), 3);
                     }
@@ -491,6 +499,10 @@ public final class LiveProtocol {
                                 loadKept(level, pos, lines[li].substring("clickbe\t".length()));
                             }
                         }
+                    }
+                    if(dynamicCapture!=null){
+                        try{if(!dynamicCapture.exactBeforeAction(level))dynamicCapture=null;}
+                        catch(RuntimeException|LinkageError refused){dynamicCapture=null;}
                     }
                     BLOCKS.put(id, pos);
                     net.minecraft.world.item.ItemStack stack = player.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -593,6 +605,13 @@ public final class LiveProtocol {
                         if (usedBe != null) {
                             out.append("usedbe\t").append(usedBe.saveWithFullMetadata(level.registryAccess())).append('\n');
                         }
+                    }
+                    if(dynamicCapture!=null&&useResult.consumesAction()){
+                        try{
+                            var foreign=new java.util.HashSet<>(TICKING.keySet());
+                            for(var entry:BLOCKS.entrySet())if(!entry.getKey().equals(id))foreign.add(entry.getValue());
+                            for(String row:dynamicCapture.capture(level,writes,blockActed,foreign))out.append(row).append('\n');
+                        }catch(Exception|LinkageError refused){/* Never replace actual action with a guessed light observation. */}
                     }
                     if (blockActed) {
                         out.append("blockacted\t1\n");

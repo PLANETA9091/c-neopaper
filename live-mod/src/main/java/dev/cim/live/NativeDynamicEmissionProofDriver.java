@@ -152,7 +152,11 @@ final class NativeDynamicEmissionProofDriver {
                 }
             }finally{world.setBlock(pos,Blocks.AIR.defaultBlockState(),3);var aux=world.getAuxLightManager(pos);if(aux!=null)aux.removeLightAt(pos);}
             if(!world.getBlockState(pos).isAir()||world.getBlockEntity(pos)!=null)throw new IllegalStateException("fixture restore failed");
-            Files.writeString(Path.of(target),new Gson().toJson(Map.of("sourceDynamicStates",count,"passed",passed,"gaps",unhandled,"fixtureRestored",true,"rows",out)),StandardOpenOption.CREATE_NEW);
+            var report=new LinkedHashMap<String,Object>();
+            report.put("sourceDynamicStates",count);report.put("passed",passed);report.put("gaps",unhandled);
+            report.put("fixtureRestored",true);report.put("rows",out);
+            if(Boolean.getBoolean("cim.nativeDynamicActionUseProof"))report.put("actualSourceActions",NativeDynamicUseProofDriver.run());
+            Files.writeString(Path.of(target),new Gson().toJson(report),StandardOpenOption.CREATE_NEW);
             logger.info("CIM_DYNAMIC_ORIGINAL_EMISSION_PROOF count={} passed={} gaps={}",count,passed,unhandled);
         }catch(Exception|LinkageError failure){logger.warn("CIM_DYNAMIC_ORIGINAL_EMISSION_PROOF_FAILED",failure);}
     }
