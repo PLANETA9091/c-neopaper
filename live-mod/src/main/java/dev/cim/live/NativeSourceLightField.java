@@ -35,12 +35,59 @@ import java.util.*;
  */
 public final class NativeSourceLightField {
     private NativeSourceLightField(){}
-    public record InputColumn(int x,int z,List<byte[]> sections){}
+    public record DynamicCell(BlockPos pos,net.minecraft.nbt.CompoundTag originalEntity){
+        public DynamicCell{pos=pos.immutable();originalEntity=originalEntity.copy();}
+    }
+    public record InputColumn(int x,int z,List<byte[]> sections,List<DynamicCell> dynamicCells,net.minecraft.nbt.ListTag originalAuxiliary,boolean auxComplete){
+        public InputColumn(int x,int z,List<byte[]> sections){this(x,z,sections,List.of(),null,false);}
+        public InputColumn{dynamicCells=List.copyOf(dynamicCells);if(originalAuxiliary!=null)originalAuxiliary=originalAuxiliary.copy();}
+    }
     public record Input(int minY,int height,boolean skylight,int centerX,int centerZ,List<InputColumn> columns){}
     /** mode 0 = absent, 1 = native empty/zero, 2 = native 2048-byte layer. */
     public record Layer(int y,int mode,byte[] nibbleData){}
     public record Result(int minLightSection,int maxLightSectionExclusive,List<Layer> sky,List<Layer> block,int nativeUpdates,double elapsedMs,int changedStates,String mode){}
     private static long key(int x,int z){return ChunkPos.asLong(x,z);}
+    /** Native chunk light source enumeration calls the chunk-level BlockGetter,
+     * while propagation samples the field-level BlockGetter. Both must expose
+     * the same original auxiliary light manager. Deserialize only native
+     * captured data; never guess emission from a mod id or missing material. */
+    private static final class SourceChunk extends ProtoChunk{
+        private net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager aux;
+        private Set<BlockPos> dynamicPositions=Set.of();
+        SourceChunk(ChunkPos pos,LevelHeightAccessor height,Registry<Biome> biomes){super(pos,UpgradeData.EMPTY,height,biomes,null);}
+        @Override public net.neoforged.neoforge.common.world.AuxiliaryLightManager getAuxLightManager(ChunkPos at){return getPos().equals(at)?aux:null;}
+        @Override public net.neoforged.neoforge.common.world.AuxiliaryLightManager getAuxLightManager(BlockPos at){return getPos().x==at.getX()>>4&&getPos().z==at.getZ()>>4?aux:null;}
+        void hydrate(InputColumn column,RegistryAccess access,Set<BlockPos> required)throws IOException{
+            dynamicPositions=Set.copyOf(required);
+            if(required.isEmpty()&&column.dynamicCells.isEmpty()&&!column.auxComplete&&column.originalAuxiliary==null)return;
+            if(!column.auxComplete)throw new IOException("original auxiliary context not complete");
+            if(required.size()!=column.dynamicCells.size())throw new IOException("missing or extra original dynamic block entity");
+            var found=new HashSet<BlockPos>();
+            for(var cell:column.dynamicCells){
+                var pos=cell.pos;var nbt=cell.originalEntity;
+                if(!required.contains(pos)||!found.add(pos)||!nbt.contains("x")||!nbt.contains("y")||!nbt.contains("z")||nbt.getInt("x")!=pos.getX()||nbt.getInt("y")!=pos.getY()||nbt.getInt("z")!=pos.getZ())throw new IOException("original dynamic block entity position mismatch");
+                var state=getBlockState(pos);
+                var entity=BlockEntity.loadStatic(pos,state,nbt.copy(),access);
+                if(entity==null||!entity.getBlockPos().equals(pos)||entity.getBlockState()!=state||!entity.getType().isValid(state))throw new IOException("original dynamic block entity type/context mismatch");
+                setBlockEntity(entity);
+            }
+            aux=new net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager(null);
+            if(column.originalAuxiliary!=null){
+                var seen=new HashSet<BlockPos>();
+                for(int i=0;i<column.originalAuxiliary.size();i++){
+                    var row=column.originalAuxiliary.getCompound(i);var pos=BlockPos.of(row.getLong("pos"));int v=row.getByte("level");
+                    if(!row.contains("pos")||!row.contains("level")||!required.contains(pos)||!seen.add(pos)||v<1||v>15)throw new IOException("invalid/uncovered original auxiliary light");
+                }
+                aux.deserializeNBT(access,column.originalAuxiliary.copy());
+            }
+        }
+        void replaceContext(SourceChunk candidate){
+            for(var pos:dynamicPositions)removeBlockEntity(pos);
+            for(var pos:candidate.dynamicPositions)setBlockEntity(Objects.requireNonNull(candidate.getBlockEntity(pos)));
+            dynamicPositions=candidate.dynamicPositions;
+            aux=candidate.aux;
+        }
+    }
     private static final class World implements BlockGetter,LightChunkGetter{
         final Map<Long,ProtoChunk> chunks=new LinkedHashMap<>();
         final LevelHeightAccessor height;
@@ -60,6 +107,8 @@ public final class NativeSourceLightField {
         }
         @Override public FluidState getFluidState(BlockPos p){return getBlockState(p).getFluidState();}
         @Override public BlockEntity getBlockEntity(BlockPos p){if(isOutsideBuildHeight(p))return null;return known(p).getBlockEntity(p);}
+        @Override public net.neoforged.neoforge.common.world.AuxiliaryLightManager getAuxLightManager(BlockPos p){if(isOutsideBuildHeight(p))return null;return known(p).getAuxLightManager(p);}
+        @Override public net.neoforged.neoforge.common.world.AuxiliaryLightManager getAuxLightManager(ChunkPos p){var c=chunks.get(key(p.x,p.z));return c==null?null:c.getAuxLightManager(p);}
     }
     private static BlockState[] decode(byte[] input,Map<String,BlockState> registryCache)throws IOException{
         if(input.length<16||input.length>2_500_000)throw new IOException("invalid source palette extent");
@@ -70,7 +119,6 @@ public final class NativeSourceLightField {
             for(int i=0;i<n;i++){
                 String name=in.readUTF();BlockState state=registryCache.get(name);
                 if(state==null){state=BlockStates.parseExact(name);if(state==null)throw new IOException("unmapped original source state "+name);registryCache.put(name,state);}
-                if(state.hasDynamicLightEmission())throw new IOException("source dynamic-light context required: "+name);
                 palette[i]=state;
             }
             var blocks=new BlockState[4096];for(int i=0;i<4096;i++){int id=in.readUnsignedShort();if(id>=n)throw new IOException("source palette index invalid");blocks[i]=palette[id];}
@@ -90,22 +138,34 @@ public final class NativeSourceLightField {
         private final World world;
         private final LevelLightEngine engine;
         private final Input shape;
+        private final RegistryAccess access;
+        private final Registry<Biome> biomes;
+        private record Context(Map<BlockPos,net.minecraft.nbt.CompoundTag> entities,net.minecraft.nbt.ListTag auxiliary,boolean complete){}
+        private final Map<Long,Context> contexts=new HashMap<>();
+        private static Context context(InputColumn c){
+            var entities=new HashMap<BlockPos,net.minecraft.nbt.CompoundTag>();
+            for(var e:c.dynamicCells)if(entities.put(e.pos,e.originalEntity.copy())!=null)throw new IllegalArgumentException("duplicate source dynamic context position");
+            return new Context(Map.copyOf(entities),c.originalAuxiliary==null?null:c.originalAuxiliary.copy(),c.auxComplete);
+        }
         private final Map<String,BlockState> registryCache=new HashMap<>();
         private final Map<Long,List<byte[]>> previous=new HashMap<>();
         private Result initial;
         private boolean unusable;
         private Session(RegistryAccess access,Input input)throws IOException{
-            validate(input);shape=input;
+            validate(input);shape=input;this.access=access;
             var height=LevelHeightAccessor.create(input.minY,input.height);world=new World(height);
-            Registry<Biome> biomes=access.registryOrThrow(Registries.BIOME);
+            biomes=access.registryOrThrow(Registries.BIOME);
             for(InputColumn c:input.columns){
-                var chunk=new ProtoChunk(new ChunkPos(c.x,c.z),UpgradeData.EMPTY,height,biomes,null);
+                var chunk=new SourceChunk(new ChunkPos(c.x,c.z),height,biomes);var required=new HashSet<BlockPos>();
                 long key=key(c.x,c.z);if(world.chunks.put(key,chunk)!=null)throw new IOException("duplicate source chunk");
-                previous.put(key,c.sections.stream().map(byte[]::clone).toList());
+                previous.put(key,c.sections.stream().map(byte[]::clone).toList());contexts.put(key,context(c));
                 for(int i=0;i<c.sections.size();i++){
                     var blocks=decode(c.sections.get(i),registryCache);var section=chunk.getSection(i);
-                    for(int q=0;q<4096;q++){var state=blocks[q];if(state!=Blocks.AIR.defaultBlockState())section.setBlockState(q&15,q>>8,(q>>4)&15,state);}
+                    for(int q=0;q<4096;q++){var state=blocks[q];if(state!=Blocks.AIR.defaultBlockState())section.setBlockState(q&15,q>>8,(q>>4)&15,state);
+                        if(state.hasDynamicLightEmission())required.add(new BlockPos(c.x*16+(q&15),input.minY+i*16+(q>>8),c.z*16+((q>>4)&15)));}
+
                 }
+                chunk.hydrate(c,access,required);
                 chunk.getSkyLightSources().fillFrom(chunk);
             }
             if(world.chunks.size()!=9)throw new IOException("source boundary not complete");
@@ -152,20 +212,40 @@ public final class NativeSourceLightField {
             validate(input);
             if(input.minY!=shape.minY||input.height!=shape.height||input.skylight!=shape.skylight||input.centerX!=shape.centerX||input.centerZ!=shape.centerZ)throw new IOException("source field boundary or dimension changed");
             long start=System.nanoTime();var changes=new ArrayList<SectionChange>();var accepted=new HashMap<Long,List<byte[]>>();
+            var nextContexts=new HashMap<Long,Context>();
+            var rehydrate=new LinkedHashMap<SourceChunk,SourceChunk>();
             // Decode all changes first, before mutating the engine. Invalid or
             // unknown source states never leave a partially updated result.
             for(InputColumn c:input.columns){
                 long key=key(c.x,c.z);var prior=previous.get(key);var chunk=world.chunks.get(key);
                 if(prior==null||chunk==null)throw new IOException("source boundary changed");
-                var newBytes=new ArrayList<byte[]>();
+                var newBytes=new ArrayList<byte[]>();var newContext=context(c);var oldContext=contexts.get(key);
+                nextContexts.put(key,newContext);
+                boolean sectionChanged=false;
                 for(int i=0;i<c.sections.size();i++){
                     byte[] now=c.sections.get(i);
-                    if(!Arrays.equals(now,prior.get(i)))changes.add(new SectionChange(chunk,i,decode(now,registryCache)));
+                    if(!Arrays.equals(now,prior.get(i))){
+                        sectionChanged=true;var decoded=decode(now,registryCache);
+                        // If there is any dynamic state but no supplied context, fail before state mutation.
+                        for(var state:decoded)if(state.hasDynamicLightEmission()&&!c.auxComplete)throw new IOException("source dynamic-light context required");
+                        changes.add(new SectionChange(chunk,i,decoded));
+                    }
                     newBytes.add(now.clone());
                 }
                 accepted.put(key,List.copyOf(newBytes));
+                // Rehydrate original native context independently before mutating live light
+                // engine state. Also handles a material-only BE change with identical palette bytes.
+                if(!Objects.equals(oldContext,newContext)||sectionChanged&&(c.auxComplete||oldContext.complete)){
+                    var candidate=new SourceChunk(new ChunkPos(c.x,c.z),world.height,biomes);var required=new HashSet<BlockPos>();
+                    for(int i=0;i<c.sections.size();i++){
+                        var blocks=decode(c.sections.get(i),registryCache);var section=candidate.getSection(i);
+                        for(int q=0;q<4096;q++){var state=blocks[q];if(state!=Blocks.AIR.defaultBlockState())section.setBlockState(q&15,q>>8,(q>>4)&15,state);
+                            if(state.hasDynamicLightEmission())required.add(new BlockPos(c.x*16+(q&15),input.minY+i*16+(q>>8),c.z*16+((q>>4)&15)));}
+                    }
+                    candidate.hydrate(c,access,required);rehydrate.put((SourceChunk)chunk,candidate);
+                }
             }
-            var changed=new ArrayList<BlockPos>();var dirty=new HashSet<ProtoChunk>();
+            var changed=new LinkedHashSet<BlockPos>();var dirty=new HashSet<ProtoChunk>();
             try{
                 for(var change:changes){
                     var section=change.chunk.getSection(change.index);boolean empty=section.hasOnlyAir();
@@ -178,9 +258,16 @@ public final class NativeSourceLightField {
                     }
                     if(empty!=section.hasOnlyAir())engine.updateSectionStatus(SectionPos.of(change.chunk.getPos().x,y,change.chunk.getPos().z),section.hasOnlyAir());
                 }
+                for(var entry:rehydrate.entrySet()){
+                    var current=entry.getKey();var candidate=entry.getValue();
+                    // Even if emission remains unchanged, the original BE may change its
+                    // native occlusion context; check every affected dynamic source cell.
+                    changed.addAll(current.dynamicPositions);changed.addAll(candidate.dynamicPositions);
+                    current.replaceContext(candidate);dirty.add(current);
+                }
                 for(var c:dirty)c.getSkyLightSources().fillFrom(c);
                 for(var p:changed)engine.checkBlock(p);
-                int updates=settle();previous.clear();previous.putAll(accepted);
+                int updates=settle();previous.clear();previous.putAll(accepted);contexts.clear();contexts.putAll(nextContexts);
                 return result(updates,start,changed.size(),"delta");
             }catch(RuntimeException|IOException|LinkageError failure){
                 unusable=true;throw new IOException("source light update invalidated",failure);

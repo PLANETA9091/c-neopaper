@@ -10,6 +10,8 @@ public final class CimLiveMod {
 
     public CimLiveMod(IEventBus modBus) {
         modBus.addListener(this::commonSetup);
+        if(System.getProperty("cim.nativeDynamicEmissionProofOutput")!=null)
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(NativeDynamicEmissionProofDriver::run);
         if(System.getProperty("cim.nativeSourceLightProofInput")!=null)
             net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(NativeSourceLightProofDriver::run);
         if(System.getProperty("cim.nativeVisualTickProofInput")!=null)
