@@ -142,7 +142,10 @@ public final class NativeSourceLightField {
             var p=new BlockPos(x,y,z);
             int b=engine.getLayerListener(LightLayer.BLOCK).getLightValue(p),s=engine.getLayerListener(LightLayer.SKY).getLightValue(p);
             if(b<0||b>15||s<0||s>15)throw new IOException("native light sample range");
-            return new int[]{b,s,world.getBlockState(p).canOcclude()?1:0};
+            var state=world.getBlockState(p);
+            int emission=state.getLightEmission(world,p);
+            if(emission<0||emission>15)throw new IOException("native original emission range");
+            return new int[]{b,s,state.canOcclude()?1:0,emission};
         }
         public synchronized Result apply(Input input)throws IOException{
             if(unusable)throw new IOException("source light field invalidated");

@@ -27,12 +27,12 @@ public final class NativeLightBridge {
     public static void publish(RegistryAccess registry){
         var bridge=new NativeLightBridge(registry);
         System.getProperties().put(KEY,(Function<byte[],byte[]>)bridge::call);
-        System.setProperty(SAMPLE_VERSION_KEY,"1");
+        System.setProperty(SAMPLE_VERSION_KEY,"2");
     }
     /** Embedded runtime may initialise source server lifecycle after common setup.
      * Install the opt-in seam now, but resolve the true registry only after the actual source is ready. */
     public static void publishDeferred(){
-        System.setProperty(SAMPLE_VERSION_KEY,"1");
+        System.setProperty(SAMPLE_VERSION_KEY,"2");
         System.getProperties().putIfAbsent(KEY,new Function<byte[],byte[]>() {
             private NativeLightBridge delegate;
             @Override public synchronized byte[] apply(byte[] request){
