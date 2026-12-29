@@ -27,6 +27,23 @@ public final class NativeLightBridge {
         var bridge=new NativeLightBridge(registry);
         System.getProperties().put(KEY,(Function<byte[],byte[]>)bridge::call);
     }
+    /** Embedded runtime may initialise source server lifecycle after common setup.
+     * Install the opt-in seam now, but resolve the true registry only after the actual source is ready. */
+    public static void publishDeferred(){
+        System.getProperties().putIfAbsent(KEY,new Function<byte[],byte[]>() {
+            private NativeLightBridge delegate;
+            @Override public synchronized byte[] apply(byte[] request){
+                if(delegate==null){
+                    var server=net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+                    if(server==null||server instanceof FacadeServer||!server.isReady())
+                        throw new IllegalStateException("native source server registry not ready");
+                    delegate=new NativeLightBridge(server.registryAccess());
+                    org.slf4j.LoggerFactory.getLogger("cimlive").info("[cim-light] original registry binary seam resolved from live server");
+                }
+                return delegate.call(request);
+            }
+        });
+    }
     private static byte[] readBlob(DataInputStream d)throws IOException{
         int n=d.readInt();if(n<16||n>2_500_000)throw new IOException("invalid source section byte length");
         byte[] raw=d.readNBytes(n);if(raw.length!=n)throw new EOFException("truncated source section");return raw;
