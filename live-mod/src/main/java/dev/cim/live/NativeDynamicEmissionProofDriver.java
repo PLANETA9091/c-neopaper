@@ -155,7 +155,13 @@ final class NativeDynamicEmissionProofDriver {
             var report=new LinkedHashMap<String,Object>();
             report.put("sourceDynamicStates",count);report.put("passed",passed);report.put("gaps",unhandled);
             report.put("fixtureRestored",true);report.put("rows",out);
-            if(Boolean.getBoolean("cim.nativeDynamicActionUseProof"))report.put("actualSourceActions",NativeDynamicUseProofDriver.run());
+            if(Boolean.getBoolean("cim.nativeDynamicActionUseProof")){
+                var actions=NativeDynamicUseProofDriver.run();report.put("actualSourceActions",actions);
+                if(Boolean.getBoolean("cim.nativeDynamicActionColumnProof")){
+                    try{report.put("actualSourceActionColumn",NativeDynamicColumnActionProof.run(world.registryAccess(),actions));}
+                    catch(Exception|LinkageError gap){report.put("actualSourceActionColumn",Map.of("passed",false,"gap",gap.toString()));}
+                }
+            }
             Files.writeString(Path.of(target),new Gson().toJson(report),StandardOpenOption.CREATE_NEW);
             logger.info("CIM_DYNAMIC_ORIGINAL_EMISSION_PROOF count={} passed={} gaps={}",count,passed,unhandled);
         }catch(Exception|LinkageError failure){logger.warn("CIM_DYNAMIC_ORIGINAL_EMISSION_PROOF_FAILED",failure);}

@@ -453,11 +453,15 @@ public final class LiveProtocol {
                         }
                     }
                     NativeDynamicUseCapture dynamicCapture=null;
+                    NativeDynamicActionObservation.Request actionBinding=NativeDynamicActionObservation.request(head);
+                    if(actionWorldOwnership()&&actionBinding!=null){
+                        var foreign=actionForeign(actionBinding,id);
+                        if(foreign.contains(pos)||foreign.contains(into)||!java.util.Collections.disjoint(seeded.keySet(),foreign))
+                            yield "error\tforeign or unbound adopted native action context\n";
+                    }
                     if(Boolean.getBoolean("cim.nativeDynamicActionObservation")){
                         try{
-                            var foreign=new java.util.HashSet<>(TICKING.keySet());
-                            for(var entry:BLOCKS.entrySet())if(!entry.getKey().equals(id))foreign.add(entry.getValue());
-                            dynamicCapture=NativeDynamicUseCapture.begin(head,lines,pos,into,seeded,foreign);
+                            dynamicCapture=NativeDynamicUseCapture.begin(head,lines,pos,into,seeded,actionForeign(actionBinding,id));
                         }catch(Exception|LinkageError refused){/* Optional original context gap; leave normal use unchanged. */}
                     }
                     for (var seed : seeded.entrySet()) {
@@ -608,9 +612,7 @@ public final class LiveProtocol {
                     }
                     if(dynamicCapture!=null&&useResult.consumesAction()){
                         try{
-                            var foreign=new java.util.HashSet<>(TICKING.keySet());
-                            for(var entry:BLOCKS.entrySet())if(!entry.getKey().equals(id))foreign.add(entry.getValue());
-                            for(String row:dynamicCapture.capture(level,writes,blockActed,foreign))out.append(row).append('\n');
+                            for(String row:dynamicCapture.capture(level,writes,blockActed,actionForeign(actionBinding,id)))out.append(row).append('\n');
                         }catch(Exception|LinkageError refused){/* Never replace actual action with a guessed light observation. */}
                     }
                     if (blockActed) {
@@ -974,6 +976,14 @@ public final class LiveProtocol {
      * nothing for it.
      */
     private static final java.util.Map<net.minecraft.core.BlockPos, String> TICKING = new java.util.HashMap<>();
+    private static final NativeActionWorldOwnership<net.minecraft.core.BlockPos> ACTION_WORLD_OWNERS=new NativeActionWorldOwnership<>();
+    private static boolean actionWorldOwnership(){return Boolean.getBoolean("cim.nativeDynamicActionTrackedOwnership");}
+    private static java.util.Set<net.minecraft.core.BlockPos> actionForeign(NativeDynamicActionObservation.Request binding,UUID player){
+        var foreign=actionWorldOwnership()&&binding!=null?ACTION_WORLD_OWNERS.foreign(TICKING.keySet(),binding.world()):new java.util.HashSet<>(TICKING.keySet());
+        for(var entry:BLOCKS.entrySet())if(!entry.getKey().equals(player))foreign.add(entry.getValue());
+        return foreign;
+    }
+
     private static final java.util.concurrent.atomic.AtomicBoolean TICK_FAILURE_LOGGED = new java.util.concurrent.atomic.AtomicBoolean();
     private static net.minecraft.core.BlockPos[] tickList = new net.minecraft.core.BlockPos[0];
 
@@ -992,6 +1002,12 @@ public final class LiveProtocol {
      */
     private static String adopt(String[] head, String[] lines) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         net.minecraft.core.BlockPos pos = pos(head, 1);
+        UUID actionWorld=actionWorldOwnership()?NativeActionWorldOwnership.parse(lines):null;
+        if(actionWorldOwnership()){
+            boolean explicit=java.util.Arrays.stream(lines).anyMatch(line->line.startsWith("source-world\t"));
+            if(explicit&&actionWorld==null||!ACTION_WORLD_OWNERS.mayAdopt(pos,actionWorld,TICKING.containsKey(pos)))
+                return "error\tforeign or invalid adopted native world\n";
+        }
         FacadeServerLevel level = LiveMenus.level();
         net.minecraft.world.level.block.state.BlockState wanted =
                 net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
@@ -1017,6 +1033,7 @@ public final class LiveProtocol {
             }
         }
         TICKING.put(pos, head[4]);
+        ACTION_WORLD_OWNERS.adopted(pos,actionWorld);
         refreshTickList();
         refreshTickSections();
         return "adopted\t" + TICKING.size() + "\n";
@@ -1080,6 +1097,7 @@ public final class LiveProtocol {
         FacadeServerLevel level = LiveMenus.level();
         boolean gone = head.length > 4 && head[4].equals("gone");
         StringBuilder out = new StringBuilder(save(head));
+        ACTION_WORLD_OWNERS.released(pos);
         if (TICKING.remove(pos) != null) {
             refreshTickList();
             refreshTickSections();
