@@ -102,6 +102,10 @@ public final class LiveProtocol {
             if (head[0].equals("adopt")) {
                 return adopt(head, lines);
             }
+            if (head[0].equals("native-render-context")) {
+                if(!Boolean.getBoolean("cim.nativeRenderContext")||!actionWorldOwnership())return "gap\tfeature disabled\n";
+                return NativeRenderContextSnapshot.read(head,lines,LiveMenus.level(),TICKING,ACTION_WORLD_OWNERS);
+            }
             if (head[0].equals("release")) {
                 return release(head);
             }
