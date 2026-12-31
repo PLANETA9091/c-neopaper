@@ -106,6 +106,10 @@ public final class LiveProtocol {
                 if(!Boolean.getBoolean("cim.nativeRenderContext")||!actionWorldOwnership())return "gap\tfeature disabled\n";
                 return NativeDynamicRefresh.read(head,lines,LiveMenus.level(),TICKING,ACTION_WORLD_OWNERS);
             }
+            if (head[0].equals("native-render-raw-delta")) {
+                if(!Boolean.getBoolean("cim.nativeRenderContext")||!actionWorldOwnership())return "gap\tfeature disabled\n";
+                return NativeRenderRawDelta.read(head,lines,LiveMenus.level(),TICKING,ACTION_WORLD_OWNERS);
+            }
             if (head[0].equals("native-render-context")) {
                 if(!Boolean.getBoolean("cim.nativeRenderContext")||!actionWorldOwnership())return "gap\tfeature disabled\n";
                 return NativeRenderContextSnapshot.read(head,lines,LiveMenus.level(),TICKING,ACTION_WORLD_OWNERS);
